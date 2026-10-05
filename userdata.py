@@ -8,13 +8,11 @@ class UserData:
 
 
     @staticmethod
-    def create(username, password, address, email, phone) -> UserData:
+    def create(username, password_hash, address, email, phone) -> UserData:
         if UserData.get_user(username) != None:
             raise
 
-        # TODO: Implement hash function
-
-        result = UserData(username, password, address, email, phone)
+        result = UserData(username, password_hash, address, email, phone)
         return result
 
 
