@@ -1,4 +1,6 @@
 from userdata import UserData
+import hashlib
+import os
 
 
 def register(username: str, password: str, confirm_password: str, address: str, email: str, phone: str):
@@ -25,13 +27,16 @@ def try_create_user(
     ):
         return None
 
-    hash: str = hash_password(password)
+    hash: bytes = hash_password(password)
     result: UserData = UserData.create(username, hash, address, email, phone)
     return result
 
     
-def hash_password(password: str) -> str:
-    return str # TODO implement
+def hash_password(password: str) -> bytes:
+    password_bytes = password.encode()
+    salt = os.urandom(16)
+    hash = hashlib.scrypt(password_bytes, salt, 2**8, 8, 1)
+    return hash + salt
 
 
 def address_is_valid(address: str) -> bool:
