@@ -19,3 +19,12 @@ class UserData:
     @staticmethod
     def get_user(username: str) -> UserData | None:
         pass
+
+
+    def update():
+        pass
+
+
+    def remove():
+        pass
+    
