@@ -3,12 +3,12 @@ import hashlib
 import os
 
 
-def register(username: str, password: str, confirm_password: str, address: str, email: str, phone: str):
+def register(username: str, password: str, confirm_password: str, address: str, email: str, phone: str) -> bytes:
     result = try_create_user(username, password, confirm_password, address, email, phone)
     if result == None:
-        pass
+        return bytes("FAILURE!", "utf-8")
     else:
-        pass
+        return bytes("Success!", "utf-8")
 
 
 def try_create_user(
@@ -35,7 +35,7 @@ def try_create_user(
 def hash_password(password: str) -> bytes:
     password_bytes = password.encode()
     salt = os.urandom(16)
-    hash = hashlib.scrypt(password_bytes, salt, 2**8, 8, 1)
+    hash = hashlib.scrypt(password_bytes, salt=salt, n=2**8, r=8, p=1)
     return hash + salt
 
 
