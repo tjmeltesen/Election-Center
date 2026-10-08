@@ -17,11 +17,7 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         match self.path:
             case "/register":
-                length = self.headers.get("Content-Length", 0)
-                bytes = self.rfile.read(int(length))
-                stri = bytes.decode('utf-8')
-                print(stri)
-                dict = parse_POST_form(stri)
+                dict = self.parse_POST_form()
                 body = register(
                     dict["username"],
                     dict["password"],
@@ -38,11 +34,16 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
                 self.send_response(404)
                 self.end_headers()
 
-def parse_POST_form(input: str):
-    result = {}
-    first_split = input.split("&")
-    for field in first_split:
-        second_split = field.split("=")
-        if len(second_split) == 2:
-            result[second_split[0]] = second_split[1]
-    return result
+
+    def parse_POST_form(self) -> dict:
+        length = self.headers.get("Content-Length", 0)
+        bytes = self.rfile.read(int(length))
+        input = bytes.decode('utf-8')
+
+        result = {}
+        first_split = input.split("&")
+        for field in first_split:
+            second_split = field.split("=")
+            if len(second_split) == 2:
+                result[second_split[0]] = second_split[1]
+        return result
