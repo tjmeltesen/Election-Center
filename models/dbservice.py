@@ -1,10 +1,11 @@
 import mysql.connector
+import os
 
 class DBService:
     db = mysql.connector.connect(
-        host="localhost",
-        user="root",
-        password="password", # TODO parameterize
-        database="fall2026elections"
+        host=os.getenv("DB_HOST"),
+        user=os.getenv("DB_USER"),
+        password=os.getenv("DB_PASSWORD"),
+        database=os.getenv("DB_SCHEMA"),
     )
     cursor = db.cursor()
