@@ -1,4 +1,4 @@
-from models.record import Record
+from models.dbservice import DBService
 
 class UserData:
     def __init__(self, username: str, password_hash: str, address: str, email: str, phone: str):
@@ -22,23 +22,23 @@ class UserData:
         if not result.validate():
             return None
         
-        Record.cursor.execute(
+        DBService.cursor.execute(
             "INSERT INTO Users (username, passwordHash, address, email, phone) VALUES (%s, %s, %s, %s, %s)",
             (username, password_hash, address, email, phone)
         )
-        Record.db.commit()
+        DBService.db.commit()
 
         return result
 
 
     @staticmethod
     def get_user(username: str) -> "UserData | None":
-        Record.cursor.execute("SELECT * FROM Users WHERE username = %s", [username])
-        return Record.cursor.fetchone()
+        DBService.cursor.execute("SELECT * FROM Users WHERE username = %s", [username])
+        return DBService.cursor.fetchone()
 
 
     def update(self):
-        Record.cursor.execute(
+        DBService.cursor.execute(
             """
             UPDATE Users SET (username, passwordHash, address, email, phone)
             VALUES (%s, %s, %s, %s, %s)
@@ -46,10 +46,10 @@ class UserData:
             """,
             (self.username, self.password_hash, self.address, self.email, self.phone)
         )
-        Record.db.commit()
+        DBService.db.commit()
 
 
     def remove(self):
-        Record.cursor.execute("DELETE FROM Users WHERE username = %s", self.username)
-        Record.db.commit()
+        DBService.cursor.execute("DELETE FROM Users WHERE username = %s", self.username)
+        DBService.db.commit()
     

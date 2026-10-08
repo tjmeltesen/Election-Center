@@ -1,6 +1,6 @@
 import mysql.connector
 
-class Record:
+class DBService:
     db = mysql.connector.connect(
         host="localhost",
         user="root",
