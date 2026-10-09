@@ -1,9 +1,10 @@
 CREATE TABLE IF NOT EXISTS users (
     username        VARCHAR(255) PRIMARY KEY,
-    password_hash   BINARY(80)   NOT NULL,      -- note that this doesn't store hash settings only hash + salt, so we cannot change scrypt settings later
+    password_hash   VARCHAR(255)   NOT NULL, --now stored a string of the form PREFIX$SCRYPT_N$SCRYPT_R$SCRYPT_P$salt.hex()$digest.hex()
     address         VARCHAR(255),
     email           VARCHAR(255) NOT NULL UNIQUE,
     phone           VARCHAR(255) UNIQUE,        -- no hyphens only digits
+    phone_carrier   VARCHAR(255),
     failed_attempts INT          NOT NULL DEFAULT 0,
     locked_until    DATETIME     NULL
 );

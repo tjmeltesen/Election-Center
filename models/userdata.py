@@ -1,7 +1,7 @@
 """Dataclass for the Users Table
 
     Some sample uses:
-    
+
     user = UserData.get_user("username") -> a UserData, or None
     if user and user.password_matches(typed_password):
         ...
@@ -29,7 +29,8 @@ _COLUMNS = """
     address,
     email,
     phone,
-    failed_attempts 
+    phone_carrier,
+    failed_attempts, 
     locked_until
 """
 
@@ -48,40 +49,37 @@ def normalize_phone(phone: str | None) -> str | None:
 @dataclass
 class UserData:
     username: str
-    password_hash: bytes
+    password_hash: str
     address: str | None #i forget which of these are required and i'm too lazy to check the questions
     email: str
     phone: str | None
+    phone_carrier: str | None = None
     failed_attempts: int = 0 #set these two automatically so the 5 arg form is still valid
     locked_until: datetime | None = None
 
     def validate(self) -> bool:
-        return len(self.username) > 0 and len(self.password_hash) == _STORED_LENGTH
+        return len(self.username) > 0 and self.password_hash.startswith("scrypt$")
 
     @staticmethod
     def _from_row(row: dict | None) -> "UserData | None":
         if row is None:
             return None
-        row["password_hash"] = bytes(row["password_hash"])
         return UserData(**row)
 
     @staticmethod
-    def hash_for_storage(password: str) -> bytes:
-        salt, digest = hashing.hash_password(password)
-        return salt + digest
+    def hash_for_storage(password: str) -> str:
+        return hashing.hash_password(password)
 
     def password_matches(self, password: str) -> bool:
-        salt = self.password_hash[:_SALT_LENGTH]
-        digest = self.password_hash[_SALT_LENGTH:]
-        return hashing.verify_password(password, salt, digest)
-
+        return hashing.verify_password(password, self.password_hash)
+    
     @staticmethod
     def create(
-        username: str, password_hash: bytes, address: str, email: str, phone: str
+        username: str, password_hash: str, address: str, email: str, phone: str
     ) -> "UserData | None":
         user = UserData( #returns none if email or phone are already taken
             username=username,
-            password_hash=bytes(password_hash), #please use hash_for_storage
+            password_hash=password_hash, #please use hash_for_storage
             address=address, 
             email=normalize_email(email),
             phone=normalize_phone(phone),
@@ -136,7 +134,7 @@ class UserData:
             WHERE username = %s
             """,
             (
-                self.password_hash, self.address, self.email, self.phone,
+                self.password_hash, self.address, self.email, self.phone, self.phone_carrier,
                 self.failed_attempts, self.locked_until, self.username,
             ),
         )
