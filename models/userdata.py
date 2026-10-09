@@ -19,9 +19,6 @@ import mysql.connector
 from models.dbservice import DBService
 from services.security import hashing
 
-_SALT_LENGTH = 16
-_STORED_LENGTH = 80
-
 # Every query selects these columns so a row from the database becomes a UserData with UserData(**row).
 _COLUMNS = """
     username,
@@ -75,23 +72,24 @@ class UserData:
     
     @staticmethod
     def create(
-        username: str, password_hash: str, address: str, email: str, phone: str
-    ) -> "UserData | None":
+        username: str, password_hash: str, address: str, email: str, phone: str | None = None,
+        phone_carrier: str | None = None) -> "UserData | None":
         user = UserData( #returns none if email or phone are already taken
             username=username,
             password_hash=password_hash, #please use hash_for_storage
             address=address, 
             email=normalize_email(email),
             phone=normalize_phone(phone),
+            phone_carrier=phone_carrier,
         )
         if not user.validate():
             return None
 
         try:
             DBService.execute(
-                "INSERT INTO users (username, passwordHash, address, email, phone) "
-                "VALUES (%s, %s, %s, %s, %s)",
-                (user.username, user.password_hash, user.address, user.email, user.phone),
+                "INSERT INTO users (username, password_hash, address, email, phone, phone_carrier) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (user.username, user.password_hash, user.address, user.email, user.phone, user.phone_carrier),
             )
         except mysql.connector.IntegrityError:
             return None
@@ -129,8 +127,8 @@ class UserData:
         DBService.execute(
             """
             UPDATE users
-            SET passwordHash = %s, address = %s, email = %s, phone = %s,
-                failedAttempts = %s, lockedUntil = %s
+            SET password_hash = %s, address = %s, email = %s, phone = %s,
+                phone_carrier = %s, failed_attempts = %s, locked_until = %s
             WHERE username = %s
             """,
             (

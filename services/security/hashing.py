@@ -3,8 +3,7 @@ import hmac
 import secrets
 import datetime
 from datetime import timezone
-from typing import Any
-from dataclasses import dataclass
+
 # scrypt cost settings. Change them here and nowhere else. 
 SCRYPT_N = 2**14
 SCRYPT_R = 8
@@ -16,9 +15,14 @@ _PREFIX = "scrypt"
 
 _MINUTES_TO_EXPIRE = 10 # One Time Code expires after 10 minutes
 
-def hash_password(password: str, salt=None) -> tuple[Any | bytes, bytes]:
+def _scrypt(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
+    return hashlib.scrypt(
+        password.encode("utf-8"), salt=salt, n=n, r=r, p=p, maxmem=256 * n * r
+    )
+
+def hash_password(password: str, salt=None) -> str:
     salt = salt or secrets.token_bytes(_SALT_BYTES)
-    digest = hashlib.scrypt(password.encode(), salt=salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P)
+    digest = _scrypt(password, salt, SCRYPT_N, SCRYPT_R, SCRYPT_P)
     return f"{_PREFIX}${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${salt.hex()}${digest.hex()}"
 
 def verify_password(password: str, stored: str) -> bool:
@@ -27,7 +31,7 @@ def verify_password(password: str, stored: str) -> bool:
         return False
     n, r, p, salt, expected = parsed
     try:
-        actual = hashlib.scrypt(password.encode(), salt, n, r, p)
+        actual = _scrypt(password, salt, n, r, p)
     except ValueError:
         return False
     return hmac.compare_digest(actual, expected)

@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS users (
     username        VARCHAR(255) PRIMARY KEY,
-    password_hash   VARCHAR(255)   NOT NULL, --now stored a string of the form PREFIX$SCRYPT_N$SCRYPT_R$SCRYPT_P$salt.hex()$digest.hex()
+    password_hash   VARCHAR(255)   NOT NULL, -- now stored a string of the form PREFIX$SCRYPT_N$SCRYPT_R$SCRYPT_P$salt.hex()$digest.hex()
     address         VARCHAR(255),
     email           VARCHAR(255) NOT NULL UNIQUE,
     phone           VARCHAR(255) UNIQUE,        -- no hyphens only digits
