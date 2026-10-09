@@ -27,7 +27,7 @@ def try_create_user(
     ):
         return None
 
-    hash: bytes = hash_password(password)
+    hash: str = UserData.hash_for_storage(password)
     result: UserData = UserData.create(username, hash, address, email, phone)
     return result
 
