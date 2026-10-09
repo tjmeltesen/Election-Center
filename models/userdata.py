@@ -1,7 +1,7 @@
 from models.dbservice import DBService
 
 class UserData:
-    def __init__(self, username: str, password_hash: str, address: str, email: str, phone: str):
+    def __init__(self, username: str, password_hash: bytes, address: str, email: str, phone: str):
         self.username = username
         self.password_hash = password_hash
         self.address = address
