@@ -1,12 +1,18 @@
 from http.server import BaseHTTPRequestHandler
 import controllers.controllers
 from controllers.register import register
+from controllers import login as login_controller
 
 class ElectionServerHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         match self.path:
             case "/":
                 body = controllers.controllers.root_controller()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(body)
+            case "/login":
+                body = login_controller.login_form_view()
                 self.send_response(200)
                 self.end_headers()
                 self.wfile.write(body)
@@ -30,6 +36,12 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body)
                 pass
+            case "/login":
+                form = self.parse_POST_form()
+                body = login_controller.login(form.get("username", ""), form.get("password", ""))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(body)
             case _:
                 self.send_response(404)
                 self.end_headers()
