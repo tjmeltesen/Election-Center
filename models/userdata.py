@@ -139,3 +139,52 @@ class UserData:
 
     def remove(self) -> None:
         DBService.execute("DELETE FROM users WHERE username = %s", (self.username,))
+
+        
+    def record_failed_login(self, max_attempts: int, lockout_minutes: int) -> datetime | None:
+        """Count one failed login, and lock the account once it reaches max_attempts.
+
+        Done in a single UPDATE so two wrong guesses at the same moment are both
+        counted. Returns locked_until afterwards (None if the account isn't locked).
+        """
+        with DBService.transaction() as cursor:
+            # MySQL applies SET assignments left to right, so locked_until is
+            # computed from the count *before* it's incremented on the next line.
+            cursor.execute(
+                """
+                UPDATE users
+                SET locked_until = IF(failed_attempts + 1 >= %s,
+                                        UTC_TIMESTAMP() + INTERVAL %s MINUTE,
+                                        locked_until),
+                    failed_attempts = failed_attempts + 1
+                WHERE username = %s
+                """,
+                (max_attempts, lockout_minutes, self.username),
+            )
+            cursor.execute(
+                "SELECT failed_attempts, locked_until FROM users WHERE username = %s",
+                (self.username,),
+            )
+            row = cursor.fetchone()
+
+        if row is not None:
+            self.failed_attempts = row["failed_attempts"]
+            self.locked_until = row["locked_until"]
+        return self.locked_until
+
+    def clear_failed_logins(self) -> None:
+        """Reset the failed-attempt count and remove any lock."""
+        DBService.execute(
+            "UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE username = %s",
+            (self.username,),
+        )
+        self.failed_attempts = 0
+        self.locked_until = None
+
+    def set_password(self, new_password: str) -> None:
+        """Hash and save a new password, changing only that column."""
+        self.password_hash = UserData.hash_for_storage(new_password)
+        DBService.execute(
+            "UPDATE users SET password_hash = %s WHERE username = %s",
+            (self.password_hash, self.username),
+        )
