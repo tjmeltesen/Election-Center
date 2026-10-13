@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+
+<html lang="en" data-bs-theme="auto">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Code Confirmation</title>
+
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <style>
+        html,
+        body {
+            height: 100%;
+        }
+
+        body {
+            display: flex;
+            align-items: center;
+            padding-top: 40px;
+            padding-bottom: 40px;
+            background-color: var(--bs-body-bg);
+        }
+
+        .form-recovery {
+            max-width: 330px;
+            padding: 15px;
+        }
+
+        .form-recovery .form-floating:focus-within {
+            z-index: 2;
+        }
+    </style>
+</head>
+
+<body class="d-flex align-items-center py-4 bg-body-tertiary">
+    <main class="form-recovery w-100 m-auto">
+
+        <form id="codeConfirmationForm" action="/code-confirmation" method="post">
+
+            <h1 class="h3 mb-3 fw-normal">Enter the code</h1>
+
+            <p class="text-body-secondary mb-4">
+                Enter the code we sent to your valid email address or phone number with your account.
+            </p>
+
+            <div class="form-floating mb-3">
+                <input
+                    type="text"
+                    class="form-control"
+                    id="floatingIdentifier"
+                    name="code"
+                    placeholder="Code"
+                    title="Enter the 6 digitcode we sent to your valid email address or phone number with your account."
+                    autocomplete="username"
+                    required
+                >
+
+                <label for="floatingIdentifier">
+                    Code
+                </label>
+            </div>
+
+            <button
+                class="btn btn-primary w-100 py-2"
+                id="confirmCodeButton"
+                type="submit"
+                disabled
+            >
+                Submit
+            </button>
+
+            <p class="mt-4 mb-0 text-center">
+                <a href="recovery.html" class="text-decoration-none">
+                    Send again
+                </a>
+            </p>
+
+            <p class="mt-5 mb-3 text-body-secondary text-center">
+                &copy; Fall 2026 Team 5
+            </p>
+
+        </form>
+
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+
+    <script>
+        const identifier = document.getElementById("floatingIdentifier");
+        const confirmCodeButton = document.getElementById("confirmCodeButton");
+    
+        // Valid 6 digit code
+        const identifierPattern =
+            /^[0-9]{6}$/;
+    
+        identifier.addEventListener("input", function () {
+            const value = identifier.value.trim();
+            const isValid = identifierPattern.test(value);
+    
+            // Button disabled unless regex matches
+            confirmCodeButton.disabled = !isValid;
+    
+            // No validation styling when empty
+            if (value === "") {
+                identifier.classList.remove("is-valid", "is-invalid");
+                return;
+            }
+    
+            if (isValid) {
+                identifier.classList.add("is-valid");
+                identifier.classList.remove("is-invalid");
+            } else {
+                identifier.classList.add("is-invalid");
+                identifier.classList.remove("is-valid");
+            }
+        });
+    </script>
+
+    <script>   
+        document.getElementById("codeConfirmationForm").addEventListener("submit", function () {
+            const code = document.querySelector('[name="code"]').value.trim();
+            sessionStorage.setItem("recoveryCode", code);
+        });
+    </script>
+</body>
+
+</html>

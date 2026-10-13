@@ -1,61 +1,82 @@
 from http.server import BaseHTTPRequestHandler
-import controllers.controllers
+from controllers.controllers import recovery_controller, root_controller, confirmation_controller, register_controller, code_controller, new_password_controller, login_controller
+from controllers.recovery import submit_recovery, one_time_code_validation, new_password_submission
+from controllers.login import login
 from controllers.register import register
-from controllers import login as login_controller
+from urllib.parse import urlsplit, parse_qs
+from pathlib import Path
+
+GET_ROUTES = {
+    "/": root_controller,
+    "/recovery.html": recovery_controller,
+    "/login_form.html": login_controller,
+    "/confirmation.html": confirmation_controller,
+    "/register_form.html": register_controller,
+    "/code_confirmation.html": code_controller,
+    "/new_password.html": new_password_controller,
+}
+
+POST_ROUTES = {
+    "/password-recovery": submit_recovery,
+    "/register": register,
+    "/code-confirmation": one_time_code_validation,
+    "/new-password": new_password_submission,
+    "/login": login,
+}
 
 class ElectionServerHandler(BaseHTTPRequestHandler):
     def do_GET(self):
-        match self.path:
-            case "/":
-                body = controllers.controllers.root_controller()
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(body)
-            case "/login":
-                body = login_controller.login_form_view()
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(body)
-            case _:
-                self.send_response(404)
-                self.end_headers()
+        controller = GET_ROUTES.get(urlsplit(self.path).path)
+        if controller is None:
+            self.send_error(404)
+            return
+        body = controller()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self):
-        match self.path:
-            case "/register":
-                dict = self.parse_POST_form()
-                body = register(
-                    dict["username"],
-                    dict["password"],
-                    dict["confirm_password"],
-                    dict["address"],
-                    dict["email"],
-                    dict["phone"]
-                )
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(body)
-                pass
-            case "/login":
-                form = self.parse_POST_form()
-                body = login_controller.login(form.get("username", ""), form.get("password", ""))
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(body)
-            case _:
-                self.send_response(404)
-                self.end_headers()
+        controller = POST_ROUTES.get(urlsplit(self.path).path)
+        if controller is None:
+            self.send_error(404)
+            return
 
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.send_error(400)
+            return
 
-    def parse_POST_form(self) -> dict:
-        length = self.headers.get("Content-Length", 0)
-        bytes = self.rfile.read(int(length))
-        input = bytes.decode('utf-8')
+        if not 0 < length <= 4096:
+            self.send_error(400)
+            return
 
-        result = {}
-        first_split = input.split("&")
-        for field in first_split:
-            second_split = field.split("=")
-            if len(second_split) == 2:
-                result[second_split[0]] = second_split[1]
-        return result
+        parsed = parse_qs(
+            self.rfile.read(length).decode("utf-8"),
+            keep_blank_values=True,
+        )
+        form = {key: values[0] for key, values in parsed.items()}
+
+        try:
+            destination = controller(**form)
+        except (ValueError, TypeError):
+            self.send_error(400, "Invalid submission.")
+            return
+        except Exception:
+            self.send_error(503, "Request temporarily unavailable.")
+            return
+
+        self.send_controller_response(destination)
+
+    def send_controller_response(self, response):
+        self.send_response(response.status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(response.body)))
+
+        if response.location is not None:
+            self.send_header("Location", response.location)
+
+        self.end_headers()
+        self.wfile.write(response.body)
