@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+
+<html lang="en" data-bs-theme="auto">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Password Recovery</title>
+
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <style>
+        html,
+        body {
+            height: 100%;
+        }
+
+        body {
+            display: flex;
+            align-items: center;
+            padding-top: 40px;
+            padding-bottom: 40px;
+            background-color: var(--bs-body-bg);
+        }
+
+        .form-recovery {
+            max-width: 330px;
+            padding: 15px;
+        }
+
+        .form-recovery .form-floating:focus-within {
+            z-index: 2;
+        }
+    </style>
+</head>
+
+<body class="d-flex align-items-center py-4 bg-body-tertiary">
+    <main class="form-recovery w-100 m-auto">
+
+        <form id="recoveryForm" action="/password-recovery" method="post">
+
+            <h1 class="h3 mb-3 fw-normal">Reset your password</h1>
+
+            <p class="text-body-secondary mb-4">
+                Enter your email address or phone number and we'll send you
+                a link to reset your password.
+            </p>
+
+            <div class="form-floating mb-3">
+                <input
+                    type="text"
+                    class="form-control"
+                    id="floatingIdentifier"
+                    name="identifier"
+                    placeholder="Email address or phone number"
+                    title="Enter a valid email address or a 10-digit phone number."
+                    autocomplete="username"
+                    required
+                >
+
+                <label for="floatingIdentifier">
+                    Email address or phone number
+                </label>
+            </div>
+
+            <button
+                class="btn btn-primary w-100 py-2"
+                id="sendResetButton"
+                type="submit"
+                disabled
+            >
+                Send Reset Code
+            </button>
+
+            
+        </form>
+        <p class="mt-4 mb-0 text-center">
+            <a href="/login_form.html" class="btn btn-link">Back to sign in</a>
+        </p>
+    </main>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        const identifier = document.getElementById("floatingIdentifier");
+        const sendResetButton = document.getElementById("sendResetButton");
+    
+        // Valid email OR exactly 10 digits
+        const identifierPattern =
+            /^(?:[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|[0-9]{10})$/;
+    
+        identifier.addEventListener("input", function () {
+            const value = identifier.value.trim();
+            const isValid = identifierPattern.test(value);
+    
+            // Button disabled unless regex matches
+            sendResetButton.disabled = !isValid;
+    
+            // No validation styling when empty
+            if (value === "") {
+                identifier.classList.remove("is-valid", "is-invalid");
+                return;
+            }
+    
+            if (isValid) {
+                identifier.classList.add("is-valid");
+                identifier.classList.remove("is-invalid");
+            } else {
+                identifier.classList.add("is-invalid");
+                identifier.classList.remove("is-valid");
+            }
+        });
+    </script>
+
+    <script>
+        document.getElementById("recoveryForm").addEventListener("submit", function () {
+            sessionStorage.setItem("recoveryIdentifier", identifier.value.trim());
+            sessionStorage.removeItem("recoveryCode");
+        });
+    </script>
+
+</body>
+
+</html>

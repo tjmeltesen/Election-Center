@@ -1,14 +1,15 @@
 from models.userdata import UserData
 import hashlib
 import os
+from controllers.base.response import Response
 
 
-def register(username: str, password: str, confirm_password: str, address: str, email: str, phone: str) -> bytes:
+def register(username: str, password: str, confirm_password: str, address: str, email: str, phone: str) -> Response:
     result = try_create_user(username, password, confirm_password, address, email, phone)
     if result == None:
-        return bytes("FAILURE!", "utf-8")
+        return Response(status=400, body=bytes("FAILURE!", "utf-8"))
     else:
-        return bytes("Success!", "utf-8")
+        return Response(status=200, body=bytes("Success!", "utf-8"))
 
 
 def try_create_user(
@@ -32,12 +33,5 @@ def try_create_user(
     return result
 
     
-def hash_password(password: str) -> bytes:
-    password_bytes = password.encode()
-    salt = os.urandom(16)
-    hash = hashlib.scrypt(password_bytes, salt=salt, n=2**8, r=8, p=1)
-    return hash + salt
-
-
 def address_is_valid(address: str) -> bool:
     return True # TODO implement

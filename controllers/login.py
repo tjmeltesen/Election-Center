@@ -2,7 +2,7 @@ import html
 from datetime import datetime, timezone
 from pathlib import Path
 from string import Template
-
+from controllers.base.response import Response
 from models.userdata import UserData
 from services.security import hashing
 
@@ -44,25 +44,26 @@ def login(username: str, password: str) -> bytes:
 
     return show_voter_homepage_view(user.username)
 
-def login_form_view() -> bytes:
-    return _login_page()
+def login_form_view() -> Response:
+    return Response(status=200, body=_login_page())
 
 
-def show_voter_homepage_view(username: str) -> bytes:
-    return (
-        "<!DOCTYPE html><html><head><meta charset='utf-8'><title>Home</title></head>"
+def show_voter_homepage_view(username: str) -> Response:
+    body = (
+        "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+        "<title>Home</title></head>"
         f"<body><h1>Welcome, {html.escape(username)}</h1></body></html>"
     ).encode("utf-8")
+    return Response(status=200, body=body)
+
+def credentials_incorrect_view(username: str) -> Response:
+    return Response(status=200, body=_login_page("Incorrect username or password.", username))
 
 
-def credentials_incorrect_view(username: str) -> bytes:
-    return _login_page("Incorrect username or password.", username)
-
-
-def account_lockout_view() -> bytes:
-    return _login_page(
+def account_lockout_view() -> Response:
+    return Response(status=200, body=_login_page(
         "This account is locked after too many failed attempts. Please try again later."
-    )
+    ))
 
 
 def _login_page(message: str = "", username: str = "") -> bytes:

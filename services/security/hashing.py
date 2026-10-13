@@ -3,7 +3,6 @@ import hmac
 import secrets
 import datetime
 from datetime import timezone
-
 # scrypt cost settings. Change them here and nowhere else. 
 SCRYPT_N = 2**14
 SCRYPT_R = 8
