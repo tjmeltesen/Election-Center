@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from controllers import login as login_controller
+from controllers.base.response import Response
 from models.dbservice import DBService
 from models.userdata import UserData
 
@@ -20,19 +21,22 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-def page(body: bytes) -> str:
-    return body.decode("utf-8")
+def page(response: Response) -> str:
+    assert isinstance(response, Response)
+    assert response.status == 200
+    assert response.location is None
+    return response.body.decode("utf-8")
 
 
-def is_home(body: bytes) -> bool:
+def is_home(body: Response) -> bool:
     return "Welcome," in page(body)
 
 
-def is_incorrect(body: bytes) -> bool:
+def is_incorrect(body: Response) -> bool:
     return "Incorrect username or password." in page(body)
 
 
-def is_locked(body: bytes) -> bool:
+def is_locked(body: Response) -> bool:
     return "locked" in page(body)
 
 
