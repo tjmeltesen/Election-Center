@@ -1,0 +1,15 @@
+<label for="code"
+  >State code
+  <input
+    id="code"
+    name="code"
+    value="$code"
+    maxlength="2"
+    pattern="[A-Za-z]{2}"
+    required
+    autocomplete="off"
+    aria-describedby="code-error"
+    $code_invalid
+  />
+  <span id="code-error">$code_error</span>
+</label>

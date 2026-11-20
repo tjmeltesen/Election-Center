@@ -1,0 +1,8 @@
+An Administrator created or reissued credentials for your account.
+
+Login email: $email
+Temporary password: $temporary_password
+
+Open the application's /login_form.html page and sign in with these credentials.
+You must choose a new password before accessing application functions.
+If you did not expect this account, contact your Administrator.

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Application review</title>
+    <link rel="stylesheet" href="/static/css/base.css" />
+    <link rel="stylesheet" href="/static/css/card.css" />
+    <script src="/static/js/submit_feedback.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <h1>Review Voter application #$request_id</h1>
+      <dl>
+        <dt>Name</dt>
+        <dd>$name</dd>
+        <dt>Email</dt>
+        <dd>$email</dd>
+        <dt>Phone</dt>
+        <dd>$phone</dd>
+        <dt>Date of birth</dt>
+        <dd>$dob</dd>
+        <dt>Street</dt>
+        <dd>$street</dd>
+        <dt>ZIP code</dt>
+        <dd>$zip_code</dd>
+      </dl>
+      <h2>Identification documents</h2>
+      <ul>
+        $documents
+      </ul>
+      <p>$evidence_message</p>
+      <form
+        action="/requests/decision"
+        method="POST"
+        data-submit-feedback="Saving decision..."
+      >
+        <input type="hidden" name="request_id" value="$request_id" />
+        <p>
+          <label for="notes">Denial reason (optional)</label>
+          <textarea id="notes" name="notes" maxlength="2000"></textarea>
+        </p>
+        <button name="decision" value="Approve" $approve_disabled>
+          Approve
+        </button>
+        <button name="decision" value="Deny">Deny</button>
+      </form>
+      <p>
+        <a href="/requests/pending">Leave Pending and return to requests</a>
+      </p>
+    </main>
+  </body>
+</html>

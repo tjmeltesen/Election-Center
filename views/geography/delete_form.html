@@ -1,0 +1,13 @@
+<form
+  action="/geography/delete"
+  method="post"
+  aria-label="$title"
+  data-submit-feedback="Deleting..."
+>
+  <input type="hidden" name="csrf_token" value="$csrf_token" />
+  <input type="hidden" name="level" value="$level" />
+  <input type="hidden" name="unit_id" value="$unit_id" />
+  <div class="actions">
+    <button type="submit">Delete</button><a href="$edit_url">Cancel</a>
+  </div>
+</form>
