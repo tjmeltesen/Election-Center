@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>$title</title>
+    <link rel="stylesheet" href="/static/css/base.css" />
+    <link rel="stylesheet" href="/static/css/user_management.css" />
+    <script src="/static/js/submit_feedback.js" defer></script>
+  </head>
+  <body>
+    <main class="account-detail">
+      $navigation
+      <h1>$title</h1>
+      <p><a id="back-to-accounts" href="$back_url">Back to accounts</a></p>
+      <section id="account-result" aria-label="Account summary">
+        <p id="account-status" role="status">$message</p>
+        $retry $summary $change_forms $resend
+      </section>
+      <p><a href="/logout">Sign out</a></p>
+    </main>
+  </body>
+</html>

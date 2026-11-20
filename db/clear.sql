@@ -1,0 +1,21 @@
+-- Explicit development reset only. Never run during normal initialization.
+SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS identification_evidence;
+DROP TABLE IF EXISTS audit_event;
+DROP TABLE IF EXISTS profile_request;
+DROP TABLE IF EXISTS election_eligibility;
+DROP TABLE IF EXISTS election_precinct;
+DROP TABLE IF EXISTS election;
+DROP TABLE IF EXISTS password_reset;
+DROP TABLE IF EXISTS session;
+DROP TABLE IF EXISTS address;
+DROP TABLE IF EXISTS user_record;
+DROP TABLE IF EXISTS account;
+DROP TABLE IF EXISTS role;
+DROP TABLE IF EXISTS precinct;
+DROP TABLE IF EXISTS electoral_constituency;
+DROP TABLE IF EXISTS city;
+DROP TABLE IF EXISTS county;
+DROP TABLE IF EXISTS state;
+DROP TABLE IF EXISTS users;
+SET FOREIGN_KEY_CHECKS = 1;

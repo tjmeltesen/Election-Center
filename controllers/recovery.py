@@ -1,58 +1,112 @@
-from services.security.submissionValidation import valid_identifier, valid_code
-from services.security.hashing import generate_one_time_code, hash_token
-from services.internal import recoveryService
-from models.recoverydata import RecoveryDBConnector
+"""Recovery form responses and cookie-bound recovery submissions."""
+
+from http import HTTPStatus
+
 from controllers.base.response import Response
-from datetime import datetime, timezone
+from controllers.recovery_views import (
+    CodeConfirmationView,
+    NewPasswordView,
+    RecoveryRequestView,
+)
+from models.recoverydata import RecoveryDBConnector
+from models.accountdata import AccountData
+from services.internal import recoveryService
+from services.logger import get_logger
+from services.security.hashing import generate_one_time_code
+from services.security.session import cookie_header
+from services.security.submissionValidation import valid_identifier
 
-_RETURN_TO_LOGIN_URL = "/login_form.html"
-_RETURN_TO_CODE_CONFIRMATION_URL = "/code_confirmation.html"
-_RETURN_TO_NEW_PASSWORD_URL = "/new_password.html"
+logger = get_logger(__name__)
 
 
-def submit_recovery(identifier: str, carrier: str = "") -> Response:
-    identifier = identifier.strip()
+def recovery_controller() -> Response:
+    return RecoveryRequestView().render()
+
+
+def code_controller() -> Response:
+    return CodeConfirmationView().render()
+
+
+def new_password_controller() -> Response:
+    return NewPasswordView().render()
+
+
+def submit_recovery(identifier: str = "") -> Response:
     if not valid_identifier(identifier):
-        raise ValueError("Invalid identifier")
-    if "@" not in identifier and not carrier:
-        raise ValueError("Carrier is required for SMS recovery")
+        logger.warning(
+            "Recovery rejected: status=400 field=identifier reason=invalid_email_or_phone"
+        )
+        return RecoveryRequestView(
+            "Enter a valid email address or a 10-digit phone number.", identifier
+        ).render(HTTPStatus.BAD_REQUEST)
+    user = (
+        AccountData.get_by_email(identifier)
+        if "@" in identifier
+        else AccountData.get_by_phone(identifier)
+    )
+    if user is None or user.user_record is None or user.user_id is None:
+        logger.warning("Recovery rejected: status=400 reason=account_not_found")
+        return RecoveryRequestView(
+            "Unable to start recovery for these account details.", identifier
+        ).render(HTTPStatus.BAD_REQUEST)
+
+    phone = user.user_record.phone
+    carrier = user.user_record.carrier
+    if "@" not in identifier and (phone is None or carrier is None):
+        logger.warning("Recovery rejected: status=400 reason=missing_phone_or_carrier")
+        return RecoveryRequestView(
+            "Unable to start recovery for these account details.", identifier
+        ).render(HTTPStatus.BAD_REQUEST)
 
     code, code_hash, expires_at = generate_one_time_code()
-    record = RecoveryDBConnector.create(
-        identifier, code_hash, expires_at, 0, datetime.now(timezone.utc)
-    )
-    if not record:
-        raise ValueError("Invalid recovery record")
-
+    token = RecoveryDBConnector.create(user.user_id, code_hash, expires_at)
     if "@" in identifier:
-        recoveryService.send_recovery_email(identifier, code)
+        recoveryService.send_recovery_email(user.user_record.email, code)
     else:
-        recoveryService.send_recovery_sms(identifier, carrier, code)
-    return Response(status=303, location=_RETURN_TO_CODE_CONFIRMATION_URL)
+        assert phone is not None and carrier is not None
+        recoveryService.send_recovery_sms(phone, carrier, code)
+    logger.log_security_event("PASSWORD_RECOVERY_REQUEST", identifier, "SUCCESS")
+    return Response(
+        status=HTTPStatus.SEE_OTHER,
+        location="/code_confirmation.html",
+        headers={"Set-Cookie": cookie_header("recovery_token", token, 600)},
+    )
 
 
-def one_time_code_validation(code: str) -> Response:
-    code = code.strip()
-    if not valid_code(code):
-        raise ValueError("Invalid code")
-    code_hash = hash_token(code)
-    record = RecoveryDBConnector.get_by_code_hash(code_hash)
-    if record is None or record.code_hash != code_hash:
-        raise ValueError("Invalid code")
-    if record.expires_at <= datetime.now(timezone.utc):
-        raise ValueError("Code expired")
-    return Response(status=303, location=_RETURN_TO_NEW_PASSWORD_URL)
+def one_time_code_validation(
+    code: str = "", recovery_token: str | None = None
+) -> Response:
+    try:
+        RecoveryDBConnector.validate_recovery_code(recovery_token, code)
+    except ValueError:
+        logger.warning(
+            "Recovery code rejected: status=400 reason=invalid_code_or_session"
+        )
+        return CodeConfirmationView(
+            "Invalid or expired code. Try again or request a new code."
+        ).render(HTTPStatus.BAD_REQUEST)
+    return Response(status=HTTPStatus.SEE_OTHER, location="/new_password.html")
 
 
 def new_password_submission(
-    new_password: str,
-    confirmed_password: str,
-    identifier: str = "",
-    code: str = "",
+    new_password: str = "",
+    confirmed_password: str = "",
+    recovery_token: str | None = None,
 ) -> Response:
-    if not RecoveryDBConnector.new_password_submission(
-        new_password, confirmed_password, identifier, code
-    ):
-        raise ValueError("Account could not be updated")
-    return Response(status=303, location=_RETURN_TO_LOGIN_URL) # TODO: Set Location to login page with status 303 on successful password update
-
+    try:
+        user_id = recoveryService.reset_password(
+            new_password, confirmed_password, recovery_token
+        )
+    except ValueError:
+        logger.warning(
+            "Password reset rejected: status=400 reason=password_or_recovery_session_validation_failed"
+        )
+        return NewPasswordView(
+            "Passwords must match and contain at least 7 characters. If your recovery session expired, request a new code."
+        ).render(HTTPStatus.BAD_REQUEST)
+    logger.log_security_event("PASSWORD_RESET", str(user_id), "SUCCESS")
+    return Response(
+        status=HTTPStatus.SEE_OTHER,
+        location="/login_form.html",
+        headers={"Set-Cookie": cookie_header("recovery_token", "", 0)},
+    )

@@ -1,10 +1,22 @@
+﻿"""Run the HTTP development server without starting it during import."""
+
 import http.server
-import os
+
 from dotenv import load_dotenv
 
-load_dotenv()
+SERVER_HOST = "127.0.0.1"
+SERVER_PORT = 8000
 
-from handler import ElectionServerHandler
 
-httpd = http.server.HTTPServer(("127.0.0.1", 8000), ElectionServerHandler)
-httpd.serve_forever()
+def main() -> None:
+    load_dotenv()
+    from handler import ElectionServerHandler
+
+    with http.server.ThreadingHTTPServer(
+        (SERVER_HOST, SERVER_PORT), ElectionServerHandler
+    ) as server:
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -8,6 +8,18 @@
 stages:
 - test
 - secret-detection
+black:
+  stage: test
+  image: python:3.13
+  script:
+    - python -m pip install -r requirements-dev.txt
+    - python -m black --check --diff .
+s2-typecheck:
+  stage: test
+  image: python:3.13
+  script:
+    - python -m pip install -r requirements-dev.txt
+    - python -m mypy
 sast:
   stage: test
 include:

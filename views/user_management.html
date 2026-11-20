@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>$title</title>
+    <link rel="stylesheet" href="/static/css/base.css" />
+    <link rel="stylesheet" href="/static/css/user_management.css" />
+  </head>
+  <body>
+    <main>
+      $navigation
+      <h1>$title</h1>
+      <p><a id="create-account" href="/users/create">Create an account</a></p>
+      <form
+        action="/users"
+        method="get"
+        role="search"
+        aria-label="Find accounts"
+      >
+        <label for="account-search"
+          >Name, email, or account ID
+          <input
+            id="account-search"
+            name="q"
+            type="search"
+            value="$q"
+            autocomplete="off"
+          />
+        </label>
+        <label for="role-filter"
+          >Role
+          <select id="role-filter" name="role">
+            $role_options
+          </select>
+        </label>
+        <label for="status-filter"
+          >Status
+          <select id="status-filter" name="status">
+            $status_options
+          </select>
+        </label>
+        <input type="hidden" name="page" value="1" />
+        <div class="actions">
+          <button type="submit">Search</button>
+          <a href="/users">Clear search and filters</a>
+        </div>
+      </form>
+      <section id="account-results" aria-labelledby="results-heading">
+        <h2 id="results-heading">Accounts</h2>
+        <p id="account-status" role="status">$message</p>
+        $retry
+        <div
+          id="account-table"
+          class="table-scroll"
+          role="region"
+          aria-label="User accounts table"
+          tabindex="0"
+        >
+          <table>
+            <caption>
+              User accounts, ordered by account ID
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Account ID</th>
+                <th scope="col">Name</th>
+                <th scope="col">Email</th>
+                <th scope="col">Role</th>
+                <th scope="col">Status</th>
+                <th scope="col">Action</th>
+              </tr>
+            </thead>
+            <tbody id="accounts">
+              $accounts
+            </tbody>
+          </table>
+        </div>
+        $pagination
+      </section>
+      <p><a href="/logout">Sign out</a></p>
+    </main>
+  </body>
+</html>

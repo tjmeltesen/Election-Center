@@ -1,67 +1,38 @@
-"""Dataclass for the Users Table
+"""User records and personal details, independent of account permissions."""
 
-    Some sample uses:
-
-    user = UserData.get_user("username") -> a UserData, or None
-    if user and user.password_matches(typed_password):
-        ...
-
-    new_hash = UserData.hash_for_storage("new password")
-    UserData.create("username", new_hash, "address", "email", "319-319-3193")
-"""
-
-import re
-from dataclasses import dataclass
-from datetime import datetime
-
-import mysql.connector
+from dataclasses import dataclass, field
 
 from models.dbservice import DBService
 from services.security import hashing
+from services.security.submissionValidation import (
+    normalize_email,
+    normalize_name,
+    normalize_phone,
+)
 
-# Every query selects these columns so a row from the database becomes a UserData with UserData(**row).
-_COLUMNS = """
-    username,
-    password_hash,
-    address,
-    email,
-    phone,
-    phone_carrier,
-    failed_attempts, 
-    locked_until
-"""
-
-
-def normalize_email(email: str) -> str:
-    return email.strip().lower()
-
-
-def normalize_phone(phone: str | None) -> str | None:
-    if phone is None:
-        return None
-    digits = re.sub(r"\D", "", phone)
-    return digits or None
+_SELECT_QUERY = (
+    "SELECT ur.record_id, ur.user_id, ur.email, ur.phone, ur.carrier, ur.password_hash, ur.name, ur.dob "
+    "FROM user_record AS ur"
+)
 
 
 @dataclass
 class UserData:
-    username: str
-    password_hash: str
-    address: str | None #i forget which of these are required and i'm too lazy to check the questions
     email: str
-    phone: str | None
-    phone_carrier: str | None = None
-    failed_attempts: int = 0 #set these two automatically so the 5 arg form is still valid
-    locked_until: datetime | None = None
+    password_hash: str = field(repr=False)
+    name: str = ""
+    phone: str | None = None
+    carrier: str | None = None
+    dob: str | None = None
+    user_id: int | None = None
+    record_id: int | None = None
 
-    def validate(self) -> bool:
-        return len(self.username) > 0 and self.password_hash.startswith("scrypt$")
-
-    @staticmethod
-    def _from_row(row: dict | None) -> "UserData | None":
-        if row is None:
-            return None
-        return UserData(**row)
+    def __post_init__(self) -> None:
+        self.email = normalize_email(self.email)
+        self.name = normalize_name(self.name)
+        self.phone = normalize_phone(self.phone)
+        self.carrier = self.carrier or "Other"
+        self.dob = str(self.dob) if self.dob else None
 
     @staticmethod
     def hash_for_storage(password: str) -> str:
@@ -69,122 +40,100 @@ class UserData:
 
     def password_matches(self, password: str) -> bool:
         return hashing.verify_password(password, self.password_hash)
-    
-    @staticmethod
-    def create(
-        username: str, password_hash: str, address: str, email: str, phone: str | None = None,
-        phone_carrier: str | None = None) -> "UserData | None":
-        user = UserData( #returns none if email or phone are already taken
-            username=username,
-            password_hash=password_hash, #please use hash_for_storage
-            address=address, 
-            email=normalize_email(email),
-            phone=normalize_phone(phone),
-            phone_carrier=phone_carrier,
-        )
-        if not user.validate():
-            return None
-
-        try:
-            DBService.execute(
-                "INSERT INTO users (username, password_hash, address, email, phone, phone_carrier) "
-                "VALUES (%s, %s, %s, %s, %s, %s)",
-                (user.username, user.password_hash, user.address, user.email, user.phone, user.phone_carrier),
-            )
-        except mysql.connector.IntegrityError:
-            return None
-        return user
-    
-
-    @staticmethod
-    def get_user(username: str) -> "UserData | None":
-        row = DBService.get_row(
-            f"SELECT {_COLUMNS} FROM users WHERE username = %s", (username,)
-        )
-        return UserData._from_row(row)
 
     @staticmethod
     def get_by_email(email: str) -> "UserData | None":
         row = DBService.get_row(
-            f"SELECT {_COLUMNS} FROM users WHERE email = %s", (normalize_email(email),)
+            f"{_SELECT_QUERY} WHERE ur.email = %s",
+            (normalize_email(email),),
         )
-        return UserData._from_row(row)
+        return UserData(**row) if row is not None else None
 
     @staticmethod
     def get_by_phone(phone: str) -> "UserData | None":
         digits = normalize_phone(phone)
-        if digits is None:
+        if not digits:
             return None
         row = DBService.get_row(
-            f"SELECT {_COLUMNS} FROM users WHERE phone = %s", (digits,)
+            f"{_SELECT_QUERY} WHERE ur.phone = %s",
+            (digits,),
         )
-        return UserData._from_row(row)
+        return UserData(**row) if row is not None else None
 
+    @staticmethod
+    def get_by_id(user_id: int) -> "UserData | None":
+        row = DBService.get_row(
+            f"{_SELECT_QUERY} WHERE ur.user_id = %s",
+            (user_id,),
+        )
+        return UserData(**row) if row is not None else None
+
+    @staticmethod
+    def create(
+        user_id: int,
+        email: str,
+        password_hash: str,
+        name: str = "",
+        phone: str | None = None,
+        carrier: str | None = None,
+        dob: str | None = None,
+    ) -> "UserData":
+        """Insert personal details for an existing account."""
+        if user_id <= 0:
+            raise ValueError("An existing account is required")
+        record = UserData(email, password_hash, name, phone, carrier, dob, user_id)
+        DBService.execute(
+            "INSERT INTO user_record (user_id, email, phone, carrier, password_hash, name, dob) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (
+                user_id,
+                record.email,
+                record.phone,
+                record.carrier,
+                record.password_hash,
+                record.name,
+                record.dob,
+            ),
+        )
+        saved = DBService.get_row(
+            "SELECT record_id FROM user_record WHERE user_id = %s", (user_id,)
+        )
+        if saved is None:
+            raise RuntimeError("User record creation returned no record")
+        record.record_id = saved["record_id"]
+        return record
 
     def update(self) -> None:
-        self.email = normalize_email(self.email)
-        self.phone = normalize_phone(self.phone)
+        """Update personal details without changing account state."""
+        if self.user_id is None or self.user_id <= 0:
+            raise ValueError("An existing account is required")
+        if UserData.get_by_id(self.user_id) is None:
+            raise ValueError("User record does not exist")
         DBService.execute(
-            """
-            UPDATE users
-            SET password_hash = %s, address = %s, email = %s, phone = %s,
-                phone_carrier = %s, failed_attempts = %s, locked_until = %s
-            WHERE username = %s
-            """,
+            "UPDATE user_record SET password_hash = %s, email = %s, phone = %s, carrier = %s, "
+            "name = %s, dob = %s WHERE user_id = %s",
             (
-                self.password_hash, self.address, self.email, self.phone, self.phone_carrier,
-                self.failed_attempts, self.locked_until, self.username,
+                self.password_hash,
+                self.email,
+                self.phone,
+                self.carrier,
+                self.name,
+                self.dob,
+                self.user_id,
             ),
         )
 
-    def remove(self) -> None:
-        DBService.execute("DELETE FROM users WHERE username = %s", (self.username,))
-
-        
-    def record_failed_login(self, max_attempts: int, lockout_minutes: int) -> datetime | None:
-        """Count one failed login, and lock the account once it reaches max_attempts.
-
-        Done in a single UPDATE so two wrong guesses at the same moment are both
-        counted. Returns locked_until afterwards (None if the account isn't locked).
-        """
-        with DBService.transaction() as cursor:
-            # MySQL applies SET assignments left to right, so locked_until is
-            # computed from the count *before* it's incremented on the next line.
-            cursor.execute(
-                """
-                UPDATE users
-                SET locked_until = IF(failed_attempts + 1 >= %s,
-                                        UTC_TIMESTAMP() + INTERVAL %s MINUTE,
-                                        locked_until),
-                    failed_attempts = failed_attempts + 1
-                WHERE username = %s
-                """,
-                (max_attempts, lockout_minutes, self.username),
-            )
-            cursor.execute(
-                "SELECT failed_attempts, locked_until FROM users WHERE username = %s",
-                (self.username,),
-            )
-            row = cursor.fetchone()
-
-        if row is not None:
-            self.failed_attempts = row["failed_attempts"]
-            self.locked_until = row["locked_until"]
-        return self.locked_until
-
-    def clear_failed_logins(self) -> None:
-        """Reset the failed-attempt count and remove any lock."""
-        DBService.execute(
-            "UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE username = %s",
-            (self.username,),
-        )
-        self.failed_attempts = 0
-        self.locked_until = None
-
     def set_password(self, new_password: str) -> None:
-        """Hash and save a new password, changing only that column."""
-        self.password_hash = UserData.hash_for_storage(new_password)
+        self.password_hash = self.hash_for_storage(new_password)
         DBService.execute(
-            "UPDATE users SET password_hash = %s WHERE username = %s",
-            (self.password_hash, self.username),
+            "UPDATE user_record SET password_hash = %s WHERE email = %s",
+            (self.password_hash, self.email),
+        )
+
+    @staticmethod
+    def save_password_hash(user_id: int, password_hash: str) -> None:
+        """Save only the password hash for an account."""
+        DBService.execute(
+            "UPDATE user_record SET password_hash = %s WHERE user_id = %s",
+            (password_hash, user_id),
         )

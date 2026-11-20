@@ -1,0 +1,28 @@
+"""Shared standard-library template rendering for server-side page views."""
+
+from functools import lru_cache
+from http import HTTPStatus
+from pathlib import Path
+from string import Template
+
+from controllers.base.response import Response
+
+VIEWS_PAGES = Path(__file__).resolve().parents[2] / "views"
+
+
+@lru_cache(maxsize=64)
+def template(filename: str) -> Template:
+    return Template((VIEWS_PAGES / filename).read_text(encoding="utf-8"))
+
+
+def render_page(
+    filename: str,
+    *,
+    status: HTTPStatus = HTTPStatus.OK,
+    **values: str | int,
+) -> Response:
+    """Fill one page document. Callers escape their plain-text values."""
+    body = template(filename).substitute(values)
+    return Response(
+        status=status, body=body.encode("utf-8"), headers={"Cache-Control": "no-store"}
+    )

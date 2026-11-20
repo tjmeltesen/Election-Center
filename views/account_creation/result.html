@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>$title</title>
+    <link rel="stylesheet" href="/static/css/base.css" />
+    <link rel="stylesheet" href="/static/css/user_management.css" />
+    <script src="/static/js/submit_feedback.js" defer></script>
+  </head>
+  <body>
+    <main class="account-create-result">
+      $navigation
+      <h1>$title</h1>
+      <p id="created-account">Account ID: <strong>$user_id</strong></p>
+      <p id="notification-status" role="status">$message</p>
+      $resend
+      <p><a href="/users/account?user_id=$user_id">Manage this account</a></p>
+      <p>
+        <a href="/users/create">Create another account</a> ·
+        <a href="/users">Back to accounts</a>
+      </p>
+      <p><a href="/logout">Sign out</a></p>
+    </main>
+  </body>
+</html>

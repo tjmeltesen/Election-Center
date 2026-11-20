@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>$title</title>
+    <link rel="stylesheet" href="/static/css/base.css" />
+    <link rel="stylesheet" href="/static/css/user_management.css" />
+  </head>
+  <body>
+    <main>
+      $navigation
+      <h1>$title</h1>
+      $levels
+      <section aria-labelledby="level-heading">
+        <h2 id="level-heading">$heading</h2>
+        <p id="geography-status" role="status">$message</p>
+        <p id="geography-summary">$summary</p>
+        $add_link
+        $filter
+        $table
+      </section>
+      <p><a href="/logout">Sign out</a></p>
+    </main>
+  </body>
+</html>

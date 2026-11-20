@@ -4,6 +4,7 @@ from services.security import hashing
 import datetime
 from datetime import timezone
 
+
 class PasswordTests(unittest.TestCase):
     def test_correct_password_verifies(self):
         stored = hashing.hash_password("farigiraf is cool")
@@ -34,6 +35,7 @@ class TokenTests(unittest.TestCase):
     def test_tokens_are_unique(self):
         self.assertNotEqual(hashing.generate_token()[0], hashing.generate_token()[0])
 
+
 class OneTimeCodeTests(unittest.TestCase):
     def test_generated_code_matches_code_hash(self):
         code, code_hash, expires_at = hashing.generate_one_time_code()
@@ -42,6 +44,7 @@ class OneTimeCodeTests(unittest.TestCase):
     def test_code_expires_after_10_minutes(self):
         code, code_hash, expires_at = hashing.generate_one_time_code()
         self.assertGreater(expires_at, datetime.datetime.now(timezone.utc))
+
 
 if __name__ == "__main__":
     unittest.main()

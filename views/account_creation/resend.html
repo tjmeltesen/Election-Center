@@ -1,0 +1,14 @@
+<form
+  action="/users/account/resend"
+  method="post"
+  aria-label="Resend temporary password"
+  data-submit-feedback="Sending..."
+>
+  <input type="hidden" name="user_id" value="$user_id" />
+  <input type="hidden" name="csrf_token" value="$csrf_token" />
+  <p>
+    This replaces the previous temporary password. Resend is available only
+    until the owner completes password setup.
+  </p>
+  <button type="submit">Resend temporary-password email</button>
+</form>
