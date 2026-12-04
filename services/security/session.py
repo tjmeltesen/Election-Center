@@ -4,9 +4,10 @@ Handles secure session creation, validation, and revocation using the `session` 
 """
 
 import os
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from models.sessiondata import SessionData
+from models.users.session import Session
 from services.security.hashing import generate_token, hash_token
 from services.logger import get_logger
 
@@ -14,9 +15,11 @@ DEFAULT_SESSION_TIMEOUT_MINUTES = 30
 logger = get_logger(__name__)
 
 
-def cookie_header(name: str, token: str, max_age: int | None = None) -> str:
+def cookie_header(
+    name: str, token: str, max_age: int | None = None, *, path: str = "/"
+) -> str:
     """Use COOKIE_SECURE=1 when serving over HTTPS."""
-    cookie = f"{name}={token}; HttpOnly; Path=/; SameSite=Strict"
+    cookie = f"{name}={token}; HttpOnly; Path={path}; SameSite=Strict"
     if max_age is not None:
         cookie += f"; Max-Age={max_age}"
     if os.getenv("COOKIE_SECURE") == "1":
@@ -38,11 +41,17 @@ def get_session_timeout() -> int:
 
 
 def create_session(user_id: int) -> str:
-    """Create a new session for user_id using hashing.generate_token and return the raw session token."""
+    """Generate a token, persist its hash through Session, and return the token."""
     timeout = get_session_timeout()
     raw_token, token_hash = generate_token()
 
-    SessionData.create(user_id, token_hash, timeout)
+    Session.create(
+        user_id=user_id,
+        session_token_hash=token_hash,
+        expires_at=(datetime.now(timezone.utc) + timedelta(minutes=timeout)).replace(
+            tzinfo=None
+        ),
+    )
     return raw_token
 
 
@@ -63,7 +72,7 @@ def _lookup_session(
         return None
 
     token_hash = hash_token(token.strip())
-    return SessionData.get_by_token_hash(token_hash, setup_required=setup_required)
+    return Session.get_by_token_hash(token_hash, setup_required=setup_required)
 
 
 def revoke_session(token: str | None) -> bool:
@@ -71,9 +80,4 @@ def revoke_session(token: str | None) -> bool:
     if not token or not token.strip():
         return False
     token_hash = hash_token(token.strip())
-    return SessionData(session_token_hash=token_hash).update() > 0
-
-
-def revoke_user_sessions(user_id: int) -> None:
-    """Revoke all ordinary and setup sessions through DBService."""
-    SessionData(user_id=user_id).update()
+    return Session.revoke(session_token_hash=token_hash) > 0

@@ -1,6 +1,6 @@
 from http import HTTPStatus
 
-from controllers.account_creation_views import message_response
+from controllers.base.view_helpers import message_response
 from controllers.base.response import Response
 from controllers.geography_delete_views import GeographyDeleteView
 from controllers.geography_edit import (
@@ -12,8 +12,8 @@ from controllers.geography_edit import (
     _unsupported_level,
 )
 from controllers.geography_edit_views import GeographyResultView
-from models.geography import GEOGRAPHY_DELETE_LEVELS, GEOGRAPHY_ROLES
-from models.geography_input import GeographyValidationError
+from models.geographic import GEOGRAPHY_LEVELS, GEOGRAPHY_ROLES
+from models.geographic.errors import GeographyValidationError
 from services.internal import geographyService
 from services.logger import get_logger
 from services.security.hashing import generate_csrf_token, validate_csrf_token
@@ -53,7 +53,7 @@ def geography_delete_form(
     if denial is not None:
         return denial
     assert role is not None
-    if level not in GEOGRAPHY_DELETE_LEVELS:
+    if level not in GEOGRAPHY_LEVELS:
         return _unsupported_level()
     try:
         number = _unit_id(unit_id)
@@ -103,7 +103,7 @@ def geography_delete_submission(
             "Invalid or expired form. Reload and try again.", HTTPStatus.FORBIDDEN
         )
     level = _text(submission, "level")
-    if level not in GEOGRAPHY_DELETE_LEVELS:
+    if level not in GEOGRAPHY_LEVELS:
         return _unsupported_level()
     try:
         number = _unit_id(_text(submission, "unit_id"))

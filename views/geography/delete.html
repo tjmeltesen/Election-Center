@@ -14,9 +14,11 @@
       $navigation
       <h1>$title</h1>
       <p><a href="$edit_url">Back to editing</a></p>
-      $blocked
-      <p id="delete-question">$question</p>
-      $form
+      <section class="geography-panel geography-editor" aria-label="Deletion review">
+        <p id="delete-question">$question</p>
+        $blocked
+        $form
+      </section>
       <p><a href="/logout">Sign out</a></p>
     </main>
   </body>

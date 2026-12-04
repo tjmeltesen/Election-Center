@@ -11,17 +11,27 @@ from handler import ElectionServerHandler
 def simulate_request(
     method: str,
     path: str,
-    fields: dict[str, Any] | str | None = None,
+    fields: dict[str, Any] | str | bytes | None = None,
     cookie: str | None = None,
+    *,
+    accept: str | None = None,
+    content_type: str | None = None,
 ) -> tuple[int, list[tuple[str, str]], bytes]:
     handler = ElectionServerHandler.__new__(ElectionServerHandler)
-    data = (fields if isinstance(fields, str) else urlencode(fields or {})).encode(
-        "utf-8"
-    )
+    if isinstance(fields, bytes):
+        data = fields
+    else:
+        data = (fields if isinstance(fields, str) else urlencode(fields or {})).encode(
+            "utf-8"
+        )
     handler.path = path
     headers = {"Content-Length": str(len(data))}
+    if content_type:
+        headers["Content-Type"] = content_type
     if cookie:
         headers["Cookie"] = cookie
+    if accept:
+        headers["Accept"] = accept
     handler.headers = headers  # type: ignore[assignment]
     handler.rfile = BytesIO(data)
     handler.wfile = BytesIO()

@@ -12,7 +12,14 @@ def account_navigation(active: str, role: str) -> str:
         sections.append(("requests", "/requests/pending", "Pending Requests"))
         # admins and poll managers also get the geography tab
         sections.append(("geography", "/geography", "Electoral Geography"))
+        # and the election setup tab
+        sections.append(("elections", "/elections", "Elections"))
+        sections.append(("ballots", "/ballots", "Ballot System"))
         sections.append(("voters", "/voters", "Voter Search"))
+    if role == "Administrator":
+        sections.append(("precincts", "/precincts", "Precincts"))
+    if role == "Voter":
+        sections.append(("vote", "/vote", "Vote"))
     item = template("navigation/item.html")
     items = []
     for section, url, label in sections:

@@ -5,7 +5,7 @@ from http import HTTPStatus
 
 from controllers.base.rendering import render_page, template
 from controllers.base.response import Response
-from models.profile_review import ReviewRequest, get_review
+from models.reviews import ReviewDetails, get_review
 from services.internal.documentStorage import read_document
 from services.internal.profileReviewService import decide_request
 from services.logger import get_logger
@@ -53,7 +53,7 @@ def _parse_request_id(request_id: str) -> int:
     return int(request_id)
 
 
-def _load_request(request_id: str) -> ReviewRequest | None:
+def _load_request(request_id: str) -> ReviewDetails | None:
     request = get_review(_parse_request_id(request_id))
     if request is not None and (
         request.role_name != "Voter"
@@ -93,7 +93,7 @@ def review_request(
         )
 
 
-def _render_review(request: ReviewRequest) -> Response:
+def _render_review(request: ReviewDetails) -> Response:
     document_template = template("profile_review/document.html")
     documents: list[str] = []
     usable = len(request.evidence) == 2

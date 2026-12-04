@@ -1,7 +1,8 @@
 from unittest.mock import Mock, patch
 
 import pytest
-from services.external import SMS, PhoneService
+
+from services.external import PhoneService, SMS
 
 
 @patch.object(PhoneService, "send_sms")

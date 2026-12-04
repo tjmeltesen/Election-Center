@@ -1,7 +1,7 @@
 import re
 
-from models.geography import GEOGRAPHY_LEVELS, GEOGRAPHY_PARENTS
-from models.geography_input import GeographyInput, GeographyValidationError
+from models.geographic.dependencies import GEOGRAPHY_LEVELS, GEOGRAPHY_PARENTS
+from models.geographic import GeographyInput
 from services.security.submissionValidation import normalize_name
 
 NAME_LIMIT = 255
@@ -28,7 +28,7 @@ def valid_parent_id(parent_id: str) -> bool:
         parent_id.isascii()
         and parent_id.isdecimal()
         and len(parent_id) <= 10
-        and int(parent_id) > 0
+        and 0 < int(parent_id) <= 2_147_483_647
     )
 
 
@@ -87,13 +87,3 @@ def check_geography_input(
         ),
         errors,
     )
-
-
-# the same check, but a problem raises instead of coming back
-def validate_geography_input(
-    level: str, data: GeographyInput, *, creating: bool = True
-) -> GeographyInput:
-    clean, errors = check_geography_input(level, data, creating=creating)
-    if errors:
-        raise GeographyValidationError(errors)
-    return clean

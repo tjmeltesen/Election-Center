@@ -1,6 +1,5 @@
 """Administrator account creation and credential-resend requests."""
 
-from dataclasses import fields
 from http import HTTPStatus
 
 from controllers.account_creation_views import (
@@ -9,11 +8,8 @@ from controllers.account_creation_views import (
     message_response,
 )
 from controllers.base.response import Response
-from models.account_creation import (
-    AccountCreationInput,
-    AccountCreationValidationError,
-)
-from services.internal import accountCreationService
+from services.internal import accountService
+from services.internal.accountService import AccountCreationValidationError
 from services.logger import get_logger
 from services.security.hashing import generate_csrf_token, validate_csrf_token
 
@@ -31,14 +27,6 @@ def creation_form(session_token: str | None = None) -> Response:
     ).render()
 
 
-def _creation_input(submission: dict[str, object]) -> AccountCreationInput:
-    account_fields: dict[str, str] = {}
-    for attribute in fields(AccountCreationInput):
-        value = submission.get(attribute.name, "")
-        account_fields[attribute.name] = value if isinstance(value, str) else ""
-    return AccountCreationInput(**account_fields)
-
-
 def create_account_submission(
     session_token: str | None = None, csrf_token: str = "", **submission: object
 ) -> Response:
@@ -46,9 +34,9 @@ def create_account_submission(
         return message_response(
             "Invalid or expired form. Reload and try again.", HTTPStatus.FORBIDDEN
         )
-    account = _creation_input(submission)
+    account = submission
     try:
-        result = accountCreationService.create_account(account, session_token)
+        result = accountService.create_account(account, session_token)
     except AccountCreationValidationError as error:
         logger.warning(
             "Account creation rejected: status=%s field_errors=%s",
@@ -90,7 +78,7 @@ def resend_submission(
         identifier = int(user_id)
         if identifier <= 0:
             raise ValueError("Invalid account ID")
-        result = accountCreationService.resend_credentials(identifier, session_token)
+        result = accountService.resend_credentials(identifier, session_token)
     except PermissionError:
         logger.warning(
             "Credential resend rejected: status=403 reason=administrator_required"

@@ -4,9 +4,9 @@ from collections.abc import Callable
 from http import HTTPStatus
 
 from controllers.base.response import Response
-from controllers.account_creation_views import message_response
+from controllers.base.view_helpers import message_response
 from controllers.user_management import user_account_details
-from services.internal import accountChangeService
+from services.internal import accountService
 from services.logger import get_logger
 from services.security.hashing import validate_csrf_token
 
@@ -25,7 +25,7 @@ def role_submission(
         session_token,
         csrf_token,
         "/users/account/role",
-        accountChangeService.change_role,
+        accountService.change_role,
     )
 
 
@@ -41,7 +41,7 @@ def status_submission(
         session_token,
         csrf_token,
         "/users/account/status",
-        accountChangeService.change_status,
+        accountService.change_status,
     )
 
 

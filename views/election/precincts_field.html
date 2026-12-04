@@ -1,0 +1,16 @@
+<fieldset class="precinct-picker" aria-describedby="precinct_ids-error" $invalid>
+  <legend>Participating precincts</legend>
+  <label for="precinct-search"
+    >Precinct
+    <select id="precinct-search" class="precinct-search">
+      <option value="">Select a precinct</option>
+      $options
+    </select>
+  </label>
+  <button type="button" class="add-precinct">Add precinct</button>
+  <p class="precinct-picker-status" role="status" aria-live="polite"></p>
+  <ul class="precinct-list" aria-label="Selected precincts">
+    $items
+  </ul>
+  <span id="precinct_ids-error">$error</span>
+</fieldset>

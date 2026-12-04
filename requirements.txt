@@ -4,6 +4,7 @@ pytest-cov
 pytest-mock
 pytest-asyncio
 mysql-connector-python
-tzdata
+pymysql
+sqlmodel
 Pillow
 pypdf

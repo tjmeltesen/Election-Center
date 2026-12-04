@@ -90,7 +90,7 @@
             aria-describedby="dob-error"
           />
           <span id="dob-error">$dob_error</span>
-        <!-- </label>
+        </label>
         <label for="address"
           >Residential address
           <input
@@ -117,7 +117,26 @@
             autocomplete="postal-code"
             aria-describedby="zip_code-error"
           />
-          <span id="zip_code-error">$zip_code_error</span> -->
+          <span id="zip_code-error">$zip_code_error</span>
+        </label>
+        <label for="zip_plus4"
+          >ZIP+4 extension
+          <input
+            id="zip_plus4"
+            name="zip_plus4"
+            value="$zip_plus4"
+            inputmode="numeric"
+            pattern="[0-9]{4}"
+            maxlength="4"
+            autocomplete="off"
+            aria-describedby="zip_plus4-hint zip_plus4-error"
+          />
+          <span id="zip_plus4-hint" class="hint"
+            >The four digits after your ZIP code. Voters are assigned to a
+            precinct by their full ZIP+4.</span
+          >
+          <span id="zip_plus4-error">$zip_plus4_error</span>
+        </label>
         <hr>
         <label for="password"
           >Enter password to confirm

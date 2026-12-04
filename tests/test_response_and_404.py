@@ -1,8 +1,9 @@
-import unittest
 from http import HTTPStatus
 from unittest import mock
-from controllers.controllers import not_found_controller
+import unittest
+
 from controllers.base.response import Response
+from controllers.base.rendering import not_found_controller
 
 
 class TestNotFoundAnd404(unittest.TestCase):

@@ -2,7 +2,7 @@ from http import HTTPStatus
 
 from controllers.base.response import Response
 from controllers.geography_views import GeographyView
-from models.geography import GEOGRAPHY_LEVELS, GEOGRAPHY_ROLES
+from models.geographic import GEOGRAPHY_LEVELS, GEOGRAPHY_ROLES
 from services.internal import geographyService
 from services.logger import get_logger
 from services.security import session
@@ -28,7 +28,7 @@ def _picked_id(value: str, field: str) -> int | None:
 
 
 # the /geography page
-# level = the tab they picked, can be blank
+# level = the tab they picked, with States as the default
 # state_id, county_id, city_id = the parent picked in the filter, can be blank
 # session_token = their login cookie, the server adds it
 def geography_dashboard(
@@ -57,14 +57,15 @@ def geography_dashboard(
     assert role is not None
 
     # build the page
-    # if the picked level isn't one of our five, go back to Overview
+    # if the picked level is unknown, show a 400 without listing records
     # log a warning without the value they sent, then show a 400 with an error message
+    level = level or "state"
     view = GeographyView(role=role, level=level)
-    if level and level not in GEOGRAPHY_LEVELS:
+    if level not in GEOGRAPHY_LEVELS:
         logger.warning(
             "Geography rejected: status=400 field=level reason=unsupported_level"
         )
-        view.level = ""
+        view.level = "state"
         view.message = "Select a supported geographic level."
         return view.render(HTTPStatus.BAD_REQUEST)
     # each tab only reads its own parent id

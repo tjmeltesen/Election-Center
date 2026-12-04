@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ballot System</title>
+  <link rel="stylesheet" href="/static/css/base.css">
+  <link rel="stylesheet" href="/static/css/user_management.css">
+  <link rel="stylesheet" href="/static/css/ballots.css?v=6">
+  <script type="module" src="/static/js/ballots.js?v=8"></script>
+</head>
+<body>
+  <main class="ballot-page">
+    $navigation
+    <div id="ballot-app" data-role="$role">
+      <header class="ballot-header">
+        <h1>Ballot System</h1>
+      </header>
+      <nav class="ballot-tabs" aria-label="Ballot System sections">
+        <ul class="nav nav-tabs" id="ballot-tabs"></ul>
+      </nav>
+      <div class="ballot-panel">
+        <p id="ballot-status" role="status"></p>
+        <p id="ballot-errors" role="alert" tabindex="-1"></p>
+        <div id="ballot-screen"></div>
+        <noscript><p>Enable JavaScript to use the Ballot System.</p></noscript>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

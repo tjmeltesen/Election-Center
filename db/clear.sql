@@ -1,8 +1,20 @@
 -- Explicit development reset only. Never run during normal initialization.
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS election_participation;
+DROP TABLE IF EXISTS election_eligibility_snapshot;
+DROP TABLE IF EXISTS precinct_constituency;
+DROP TABLE IF EXISTS precinct_zip_coverage;
+DROP TABLE IF EXISTS precinct_profile;
 DROP TABLE IF EXISTS identification_evidence;
 DROP TABLE IF EXISTS audit_event;
 DROP TABLE IF EXISTS profile_request;
+DROP TABLE IF EXISTS ballot_availability;
+DROP TABLE IF EXISTS ballot_definition;
+DROP TABLE IF EXISTS ballot;
+DROP TABLE IF EXISTS manager_assignment;
+DROP TABLE IF EXISTS race_applicability;
+DROP TABLE IF EXISTS candidate;
+DROP TABLE IF EXISTS race;
 DROP TABLE IF EXISTS election_eligibility;
 DROP TABLE IF EXISTS election_precinct;
 DROP TABLE IF EXISTS election;

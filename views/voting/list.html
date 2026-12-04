@@ -1,0 +1,30 @@
+$head
+  <body>
+    <script type="module" src="/static/js/local_time.js"></script>
+    <main class="precincts voting">
+      $navigation
+      <h1>Vote</h1>
+      <p>
+        Elections you are eligible for. Your precinct is fixed when each
+        election starts.
+      </p>
+      <div class="table-scroll">
+        <table>
+          <caption class="visually-hidden">Your elections</caption>
+          <thead>
+            <tr>
+              <th scope="col">Election</th>
+              <th scope="col">Precinct</th>
+              <th scope="col">Voting window</th>
+              <th scope="col">Ballot</th>
+            </tr>
+          </thead>
+          <tbody>
+            $rows
+          </tbody>
+        </table>
+      </div>
+      <p><a href="/logout">Sign out</a></p>
+    </main>
+  </body>
+</html>

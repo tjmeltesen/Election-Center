@@ -1,0 +1,35 @@
+$head
+  <body>
+    <main class="precincts">
+      $navigation
+      <h1>Precinct Management</h1>
+      <p role="status">$notice</p>
+      <p>
+        $precinct_count precincts. Voters without a covering precinct:
+        <strong>$unassigned</strong> (they are not eligible to vote until a
+        precinct covers their ZIP+4).
+      </p>
+      <p><a class="button-link" href="/precincts/new">Create a precinct</a></p>
+      <div class="table-scroll">
+        <table>
+          <caption class="visually-hidden">Precincts</caption>
+          <thead>
+            <tr>
+              <th scope="col">Precinct</th>
+              <th scope="col">City</th>
+              <th scope="col">Polling location</th>
+              <th scope="col">ZIP+4 codes</th>
+              <th scope="col">Voters</th>
+              <th scope="col">Poll Managers</th>
+              <th scope="col">Setup</th>
+            </tr>
+          </thead>
+          <tbody>
+            $rows
+          </tbody>
+        </table>
+      </div>
+      <p><a href="/logout">Sign out</a></p>
+    </main>
+  </body>
+</html>

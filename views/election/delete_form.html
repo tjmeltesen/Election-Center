@@ -1,0 +1,13 @@
+<form
+  action="/elections/delete"
+  method="post"
+  aria-label="$title"
+  data-submit-feedback="Deleting..."
+>
+  <input type="hidden" name="csrf_token" value="$csrf_token" />
+  <input type="hidden" name="kind" value="$kind" />
+  <input type="hidden" name="record_id" value="$record_id" />
+  <div class="actions">
+    <button type="submit">Delete</button><a href="$edit_url">Cancel</a>
+  </div>
+</form>

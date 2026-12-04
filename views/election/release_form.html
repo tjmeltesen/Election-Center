@@ -1,0 +1,12 @@
+<form
+  action="/elections/races/release"
+  method="post"
+  aria-label="$title"
+  data-submit-feedback="Releasing..."
+>
+  <input type="hidden" name="csrf_token" value="$csrf_token" />
+  <input type="hidden" name="race_id" value="$race_id" />
+  <div class="actions">
+    <button type="submit">Release</button><a href="$race_url">Cancel</a>
+  </div>
+</form>

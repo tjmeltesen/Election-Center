@@ -1,0 +1,38 @@
+/* S3-UC02: the searchable precinct picker on the election and race forms. */
+
+.precinct-picker .precinct-search {
+  min-width: 18rem;
+}
+
+.precinct-picker .add-precinct {
+  margin-top: 0.5rem;
+}
+
+.precinct-picker-status {
+  min-height: 1.2em;
+  margin: 0.25rem 0;
+  font-size: 0.9em;
+}
+
+.precinct-list {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.precinct-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  margin-bottom: 0.3rem;
+}
+
+.precinct-list .remove-precinct {
+  flex: none;
+}

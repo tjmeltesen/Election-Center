@@ -1,7 +1,8 @@
-import pytest
 from unittest.mock import patch
 
-from services.external import SMS, Carrier
+import pytest
+
+from services.external import Carrier, SMS
 from services.external.messaging.components.base import (
     Email,
     ServiceAccount,

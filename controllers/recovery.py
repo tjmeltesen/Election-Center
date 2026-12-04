@@ -1,6 +1,7 @@
 """Recovery form responses and cookie-bound recovery submissions."""
 
 from http import HTTPStatus
+from datetime import timezone
 
 from controllers.base.response import Response
 from controllers.recovery_views import (
@@ -8,11 +9,12 @@ from controllers.recovery_views import (
     NewPasswordView,
     RecoveryRequestView,
 )
-from models.recoverydata import RecoveryDBConnector
-from models.accountdata import AccountData
+from models.users.recovery import Recovery
+from models.users.account import Account
+from models.users.user import User
 from services.internal import recoveryService
 from services.logger import get_logger
-from services.security.hashing import generate_one_time_code
+from services.security.hashing import generate_one_time_code, generate_token
 from services.security.session import cookie_header
 from services.security.submissionValidation import valid_identifier
 
@@ -40,18 +42,19 @@ def submit_recovery(identifier: str = "") -> Response:
             "Enter a valid email address or a 10-digit phone number.", identifier
         ).render(HTTPStatus.BAD_REQUEST)
     user = (
-        AccountData.get_by_email(identifier)
+        User.get_by_email(identifier)
         if "@" in identifier
-        else AccountData.get_by_phone(identifier)
+        else User.get_by_phone(identifier)
     )
-    if user is None or user.user_record is None or user.user_id is None:
+    account = Account.get_by_id(user.user_id) if user else None
+    if user is None or account is None or account.account_status != "Approved":
         logger.warning("Recovery rejected: status=400 reason=account_not_found")
         return RecoveryRequestView(
             "Unable to start recovery for these account details.", identifier
         ).render(HTTPStatus.BAD_REQUEST)
 
-    phone = user.user_record.phone
-    carrier = user.user_record.carrier
+    phone = user.phone
+    carrier = user.carrier
     if "@" not in identifier and (phone is None or carrier is None):
         logger.warning("Recovery rejected: status=400 reason=missing_phone_or_carrier")
         return RecoveryRequestView(
@@ -59,9 +62,15 @@ def submit_recovery(identifier: str = "") -> Response:
         ).render(HTTPStatus.BAD_REQUEST)
 
     code, code_hash, expires_at = generate_one_time_code()
-    token = RecoveryDBConnector.create(user.user_id, code_hash, expires_at)
+    token, token_hash = generate_token()
+    Recovery.create(
+        user_id=user.user_id,
+        code_hash=code_hash,
+        session_token_hash=token_hash,
+        expires_at=expires_at.astimezone(timezone.utc).replace(tzinfo=None),
+    )
     if "@" in identifier:
-        recoveryService.send_recovery_email(user.user_record.email, code)
+        recoveryService.send_recovery_email(user.email, code)
     else:
         assert phone is not None and carrier is not None
         recoveryService.send_recovery_sms(phone, carrier, code)
@@ -77,7 +86,7 @@ def one_time_code_validation(
     code: str = "", recovery_token: str | None = None
 ) -> Response:
     try:
-        RecoveryDBConnector.validate_recovery_code(recovery_token, code)
+        Recovery.validate_recovery_code(recovery_token, code)
     except ValueError:
         logger.warning(
             "Recovery code rejected: status=400 reason=invalid_code_or_session"

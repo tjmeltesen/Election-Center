@@ -3,18 +3,76 @@
 from dataclasses import asdict, dataclass, field
 from html import escape
 from http import HTTPStatus
+from urllib.parse import urlencode
 
 from controllers.base.response import Response
 from controllers.base.navigation import account_navigation
 from controllers.base.rendering import render_page, template
 from controllers.base.view_helpers import navigation_link, select_options
-from controllers.account_creation_views import resend_form
-from models.user_management import AccountPage, AccountSummary, SearchQuery
+from models.users.account import ACCOUNT_PAGE_SIZE, Account
 from services.security.submissionValidation import ALLOWED_ROLES, ALLOWED_STATUSES
 
 
-def _escaped(account: AccountSummary) -> dict[str, str]:
-    return {key: escape(str(value)) for key, value in asdict(account).items()}
+@dataclass
+class SearchQuery:
+    """Normalized management filters and their navigation URLs."""
+
+    q: str = ""
+    role: str = ""
+    status: str = ""
+
+    def __post_init__(self) -> None:
+        self.q, self.role, self.status = (
+            self.q.strip(),
+            self.role.strip(),
+            self.status.strip(),
+        )
+
+    @property
+    def is_filtered(self) -> bool:
+        return bool(self.q or self.role or self.status)
+
+    def url(self, path: str, **extra: str | int) -> str:
+        """Return a URL retaining filters and supplied page/account identifiers."""
+        return f"{path}?{urlencode({**asdict(self), **extra})}"
+
+
+@dataclass
+class AccountPage:
+    """View-only pagination metadata around concrete Account instances."""
+
+    accounts: list[Account] = field(default_factory=list)
+    total: int = 0
+    page: int = 1
+    page_size: int = ACCOUNT_PAGE_SIZE
+
+    @property
+    def pages(self) -> int:
+        return max(1, (self.total + self.page_size - 1) // self.page_size)
+
+    @property
+    def first(self) -> int:
+        return (self.page - 1) * self.page_size + 1 if self.accounts else 0
+
+    @property
+    def last(self) -> int:
+        return self.first + len(self.accounts) - 1 if self.accounts else 0
+
+
+def _escaped(account: Account) -> dict[str, str]:
+    """Escape only the public display fields used by management templates."""
+    user, role = account.user, account.role
+    values = {
+        "user_id": account.user_id,
+        "name": user.name if user is not None else "",
+        "email": user.email if user is not None else "",
+        "role_name": role.role_name if role is not None else "",
+        "account_status": account.account_status,
+    }
+    return {
+        key: escape(str(value)) if value is not None else ""
+        for key, value in values.items()
+    }
 
 
 def _pagination(query: SearchQuery, result: AccountPage) -> str:
@@ -42,15 +100,20 @@ def _pagination(query: SearchQuery, result: AccountPage) -> str:
 
 def _account_rows(query: SearchQuery, result: AccountPage) -> str:
     row_template = template("user_management/row.html")
-    return "".join(
-        row_template.substitute(
-            **_escaped(account),
-            manage_url=escape(
-                query.url("/users/account", page=result.page, user_id=account.user_id)
-            ),
+    rows: list[str] = []
+    for account in result.accounts:
+        user_id = account.user_id
+        if user_id is None or user_id <= 0:
+            raise ValueError("An existing account is required")
+        rows.append(
+            row_template.substitute(
+                **_escaped(account),
+                manage_url=escape(
+                    query.url("/users/account", page=result.page, user_id=user_id)
+                ),
+            )
         )
-        for account in result.accounts
-    )
+    return "".join(rows)
 
 
 def _list_message(query: SearchQuery, result: AccountPage) -> str:
@@ -89,7 +152,7 @@ class AccountListView:
 @dataclass
 class AccountDetailView:
     back_url: str
-    account: AccountSummary | None = None
+    account: Account | None = None
     message: str = ""
     retry_url: str = ""
     title: str = "Manage account"
@@ -112,7 +175,9 @@ class AccountDetailView:
             role_csrf_token=escape(self.role_csrf_token),
             status_csrf_token=escape(self.status_csrf_token),
             role_options=select_options(
-                ALLOWED_ROLES, account.role_name, "Select role"
+                ALLOWED_ROLES,
+                account.role.role_name if account.role is not None else "",
+                "Select role",
             ),
             status_options=select_options(
                 {"Approved", "Suspended"}, account.account_status, "Select status"
@@ -136,7 +201,9 @@ class AccountDetailView:
             change_forms=self.change_forms(),
             retry=navigation_link("retry-account", "Retry", self.retry_url),
             resend=(
-                resend_form(self.resend_user_id, self.csrf_token)
+                template("account_creation/resend.html").substitute(
+                    user_id=self.resend_user_id, csrf_token=escape(self.csrf_token)
+                )
                 if self.resend_user_id is not None
                 else ""
             ),
