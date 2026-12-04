@@ -1,16 +1,14 @@
 """Pending-request page state and escaped template values."""
 
 from dataclasses import asdict, dataclass, field
-from datetime import timezone
 from html import escape
 from http import HTTPStatus
 
-from controllers.base.rendering import render_page, template
+from controllers.base.rendering import render_page, template, utc_time
 from controllers.base.response import Response
 from controllers.base.navigation import account_navigation
 from controllers.base.view_helpers import navigation_link, select_options
-from models.pending_requests import (
-    APPLICATION_TIMEZONE,
+from models.reviews.pending_requests import (
     PendingFilters,
     PendingRequestPage,
 )
@@ -83,11 +81,7 @@ class PendingRequestView:
                     if request.role_name == "Voter"
                     else escape(request.name)
                 ),
-                submitted_at=escape(
-                    request.submitted_at.replace(tzinfo=timezone.utc)
-                    .astimezone(APPLICATION_TIMEZONE)
-                    .strftime("%Y-%m-%d %H:%M:%S %Z")
-                ),
+                submitted_at=utc_time(request.submitted_at, seconds=True),
                 zip_code=escape(request.zip_code or "Not provided"),
                 role_name=escape(request.role_name),
             )

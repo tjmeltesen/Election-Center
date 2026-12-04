@@ -6,30 +6,50 @@ from http import HTTPStatus
 from controllers.base.navigation import account_navigation
 from controllers.base.rendering import render_page, template
 from controllers.base.response import Response
-from controllers.geography_edit_views import edit_url
-from models.geography import (
-    GEOGRAPHY_CREATE_LEVELS,
+from controllers.geography_edit_views import (
+    LEVEL_NOUNS,
+    LEVEL_PLURALS,
+    add_url,
+    back_url,
+    edit_url,
+)
+from models.geographic import (
     GEOGRAPHY_LEVELS,
-    CityData,
-    ConstituencyData,
-    CountyData,
-    PrecinctData,
-    StateData,
+    GEOGRAPHY_PARENTS,
+    City,
+    Constituency,
+    County,
+    Precinct,
+    State,
 )
 
-# singular and plural names for the levels that have a list
-LEVEL_NOUNS = {
-    "state": ("state", "states"),
-    "county": ("county", "counties"),
-    "city": ("city", "cities"),
-    "precinct": ("precinct", "precincts"),
-    "constituency": ("constituency", "constituencies"),
-}
+
+def geography_tabs(active: str, city_id: str = "") -> str:
+    """Render tabs, retaining the city between constituencies and precincts."""
+    entries = [
+        (
+            level,
+            back_url(level, city_id if GEOGRAPHY_PARENTS.get(level) == "city" else ""),
+            LEVEL_PLURALS[level].capitalize(),
+        )
+        for level in ("state", "county", "city", "constituency", "precinct")
+    ]
+    item = template("navigation/item.html")
+    items = "".join(
+        item.substitute(
+            url=escape(url),
+            label=escape(label),
+            active=" active" if section == active else "",
+            current=' aria-current="page"' if section == active else "",
+        )
+        for section, url, label in entries
+    )
+    return template("geography/levels.html").substitute(items=items)
 
 
 # holds everything the page needs
 # role = who's looking, decides the top tabs
-# level = the picked tab, "" means Overview
+# level = the picked tab
 # message = error text, blank means none
 # title = the big heading
 # states, counties, cities, precincts, constituencies = the rows to list on that tab
@@ -39,41 +59,21 @@ LEVEL_NOUNS = {
 @dataclass
 class GeographyView:
     role: str
-    level: str = ""
+    level: str = "state"
     message: str = ""
     title: str = "Electoral geography"
-    states: list[StateData] = field(default_factory=list)
-    counties: list[CountyData] = field(default_factory=list)
-    cities: list[CityData] = field(default_factory=list)
-    precincts: list[PrecinctData] = field(default_factory=list)
-    constituencies: list[ConstituencyData] = field(default_factory=list)
-    state_choices: list[StateData] = field(default_factory=list)
-    county_choices: list[CountyData] = field(default_factory=list)
-    city_choices: list[CityData] = field(default_factory=list)
-    constituency_choices: list[ConstituencyData] = field(default_factory=list)
+    states: list[State] = field(default_factory=list)
+    counties: list[County] = field(default_factory=list)
+    cities: list[City] = field(default_factory=list)
+    precincts: list[Precinct] = field(default_factory=list)
+    constituencies: list[Constituency] = field(default_factory=list)
+    state_choices: list[State] = field(default_factory=list)
+    county_choices: list[County] = field(default_factory=list)
+    city_choices: list[City] = field(default_factory=list)
+    constituency_choices: list[Constituency] = field(default_factory=list)
     state_id: str = ""
     county_id: str = ""
     city_id: str = ""
-
-    # builds the row of level tabs (Overview, State, County, ...)
-    def _level_tabs(self) -> str:
-        # load the html piece for one tab
-        # list every tab, Overview first then the five levels
-        item = template("navigation/item.html")
-        entries = [("", "Overview"), *GEOGRAPHY_LEVELS.items()]
-        # make one tab per entry
-        # each gets a link, a label, and a highlight if it's the current one
-        items = "".join(
-            item.substitute(
-                url=escape(f"/geography?level={slug}" if slug else "/geography"),
-                label=escape(label),
-                active=" active" if slug == self.level else "",
-                current=' aria-current="page"' if slug == self.level else "",
-            )
-            for slug, label in entries
-        )
-        # drop all the tabs into the tab bar html and send it back
-        return template("geography/levels.html").substitute(items=items)
 
     # the rows to list on the picked level, empty for tabs without a list
     def _items(self) -> Sequence[object]:
@@ -86,20 +86,47 @@ class GeographyView:
         }
         return lists.get(self.level, [])
 
-    # true when the filter on the picked level has a parent chosen
-    def _filtered(self) -> bool:
-        return bool(
-            (self.level == "county" and self.state_id)
-            or (self.level == "city" and self.county_id)
-            or (self.level in ("precinct", "constituency") and self.city_id)
+    def _parent_id(self) -> str:
+        parent = GEOGRAPHY_PARENTS.get(self.level)
+        return {
+            "state": self.state_id,
+            "county": self.county_id,
+            "city": self.city_id,
+        }.get(parent or "", "")
+
+    def _context(self) -> str:
+        states = {str(unit.state_id): unit for unit in self.state_choices}
+        counties = {str(unit.county_id): unit for unit in self.county_choices}
+        cities = {str(unit.city_id): unit for unit in self.city_choices}
+        city = cities.get(self.city_id)
+        county = counties.get(str(city.county_id) if city else self.county_id)
+        state = states.get(str(county.state_id) if county else self.state_id)
+        levels = (
+            ("state", state.state_name if state else "", ""),
+            (
+                "county",
+                county.county_name if county else "",
+                str(county.state_id) if county else "",
+            ),
+            (
+                "city",
+                city.city_name if city else "",
+                str(city.county_id) if city else "",
+            ),
         )
+        crumbs = [(level, name, parent) for level, name, parent in levels if name]
+        if not crumbs:
+            return ""
+        links = template("geography/context_link.html")
+        parts = [
+            links.substitute(url=escape(back_url(level, parent)), name=escape(name))
+            for level, name, parent in crumbs[:-1]
+        ]
+        parts.append(escape(crumbs[-1][1]))
+        return template("geography/context.html").substitute(path=" / ".join(parts))
 
     # builds the sentence under the heading
     def _summary(self) -> str:
-        # no level picked yet, so tell them to pick one
-        if not self.level:
-            return "Select a geographic level to configure."
-        # levels with a list say how many rows they have
         count = len(self._items())
         if count and self.level in LEVEL_NOUNS:
             singular, plural = LEVEL_NOUNS[self.level]
@@ -107,7 +134,7 @@ class GeographyView:
         # find the nice name of the picked level
         label = GEOGRAPHY_LEVELS[self.level].lower()
         # a filter with no matches says so, otherwise show a placeholder
-        if self._filtered():
+        if self._parent_id():
             return f"No {label} records match this filter."
         return f"No {label} records are available to configure yet."
 
@@ -171,7 +198,7 @@ class GeographyView:
         )
 
     # a county's name with its state code, like "Johnson, IA"
-    def _county_label(self, county: CountyData, states: dict[int, StateData]) -> str:
+    def _county_label(self, county: County, states: dict[int, State]) -> str:
         state = states.get(county.state_id)
         return (
             f"{county.county_name}, {state.state_code}" if state else county.county_name
@@ -180,32 +207,18 @@ class GeographyView:
     # a city's name with its county label, like "Iowa City (Johnson, IA)"
     def _city_label(
         self,
-        city: CityData,
-        counties: dict[int, CountyData],
-        states: dict[int, StateData],
+        city: City,
+        counties: dict[int, County],
+        states: dict[int, State],
     ) -> str:
         county = counties.get(city.county_id)
         if county is None:
             return city.city_name
         return f"{city.city_name} ({self._county_label(county, states)})"
 
-    # the link to add a unit on the picked tab
-    # only levels that can be added get one, the others show nothing
-    # a parent already picked in the filter is passed along so the form starts on it
     def _add_link(self) -> str:
-        if self.level not in GEOGRAPHY_CREATE_LEVELS:
-            return ""
-        url = f"/geography/new?level={self.level}"
-        picked = {
-            "county": self.state_id,
-            "city": self.county_id,
-            "precinct": self.city_id,
-            "constituency": self.city_id,
-        }.get(self.level, "")
-        if picked:
-            url += f"&parent_id={picked}"
         return template("geography/add_link.html").substitute(
-            url=escape(url),
+            url=escape(add_url(self.level, self._parent_id())),
             noun=escape(GEOGRAPHY_LEVELS[self.level].lower()),
         )
 
@@ -290,7 +303,6 @@ class GeographyView:
         row = template("geography/precinct_row.html")
         return "".join(
             row.substitute(
-                precinct_id=precinct.precinct_id,
                 precinct_name=escape(precinct.precinct_name),
                 city_name=escape(cities.get(precinct.city_id, "")),
                 constituency_name=escape(
@@ -310,7 +322,6 @@ class GeographyView:
         row = template("geography/constituency_row.html")
         return "".join(
             row.substitute(
-                constituency_id=constituency.constituency_id,
                 constituency_name=escape(constituency.constituency_name),
                 city_name=escape(cities.get(constituency.city_id, "")),
                 edit_url=escape(edit_url("constituency", constituency.constituency_id)),
@@ -322,19 +333,19 @@ class GeographyView:
     def _table(self) -> str:
         # the caption and column names for each level that has a list
         tables = {
-            "state": ("States, A to Z", ("State ID", "Code", "Name", "Action")),
+            "state": ("States, A to Z", ("Name", "Code", "Actions")),
             "county": (
                 "Counties, A to Z",
-                ("County ID", "Name", "State", "Action"),
+                ("Name", "State", "Actions"),
             ),
-            "city": ("Cities, A to Z", ("City ID", "Name", "County", "Action")),
+            "city": ("Cities, A to Z", ("Name", "County", "Actions")),
             "precinct": (
                 "Precincts, A to Z",
-                ("Precinct ID", "Name", "City", "Constituency", "Action"),
+                ("Name", "City", "Constituency", "Actions"),
             ),
             "constituency": (
                 "Electoral constituencies, A to Z",
-                ("Constituency ID", "Name", "City", "Action"),
+                ("Name", "City", "Actions"),
             ),
         }
         if self.level not in tables or not self._items():
@@ -350,8 +361,7 @@ class GeographyView:
 
     # puts the whole page together
     def render(self, status: HTTPStatus = HTTPStatus.OK) -> Response:
-        # heading = the picked level's name, or Overview
-        heading = GEOGRAPHY_LEVELS.get(self.level, "Overview")
+        heading = LEVEL_PLURALS[self.level].capitalize()
         # fill in geography.html
         # top tabs first, with geography marked as current
         # then the status code
@@ -362,7 +372,8 @@ class GeographyView:
             navigation=account_navigation("geography", self.role),
             status=status,
             title=escape(self.title),
-            levels=self._level_tabs(),
+            levels=geography_tabs(self.level, self.city_id),
+            context=self._context(),
             heading=escape(heading),
             message=escape(self.message),
             summary=escape(self._summary()),

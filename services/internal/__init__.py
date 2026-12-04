@@ -1,6 +1,5 @@
-from .recoveryService import send_recovery_email, send_recovery_sms
+"""Internal workflow services; import the specific module needed by the caller.
 
-__all__ = [
-    "send_recovery_email",
-    "send_recovery_sms",
-]
+Importing document storage or another independent module must not initialize
+unrelated authentication/recovery workflows.
+"""

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>$title</title>
+    <link rel="stylesheet" href="/static/css/base.css" />
+    <link rel="stylesheet" href="/static/css/user_management.css" />
+  </head>
+  <body>
+    <main class="account-create-result">
+      $navigation
+      <h1>$title</h1>
+      <p id="election-saved" role="status">$message</p>
+      <p>
+        <a id="add-another" href="$add_url">Add another $noun</a>
+        <a href="$back_url">Back to $plural</a>
+      </p>
+      <p><a href="/logout">Sign out</a></p>
+    </main>
+  </body>
+</html>

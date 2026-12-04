@@ -169,10 +169,16 @@ CREATE TABLE IF NOT EXISTS password_reset (
 -- Table: election
 -- -----------------------------------------------------
 CREATE TABLE IF NOT EXISTS election (
-    election_id INT AUTO_INCREMENT PRIMARY KEY,
-    name        VARCHAR(255) NOT NULL,
-    start_date  DATETIME     NOT NULL,
-    end_date    DATETIME     NOT NULL
+    election_id     INT AUTO_INCREMENT PRIMARY KEY,
+    name            VARCHAR(255) NOT NULL UNIQUE,
+    start_date      DATETIME     NOT NULL,
+    end_date        DATETIME     NOT NULL,
+    election_status VARCHAR(50)  NOT NULL DEFAULT 'Scheduled',
+    created_by      INT          NULL,
+    INDEX (election_status),
+    INDEX (created_by),
+    FOREIGN KEY (created_by) REFERENCES account(user_id)
+        ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
 -- -----------------------------------------------------
@@ -197,9 +203,13 @@ CREATE TABLE IF NOT EXISTS election_eligibility (
     election_id  INT        NOT NULL,
     user_id      INT        NOT NULL,
     zip_at_start VARCHAR(5) NOT NULL,
+    precinct_id  INT        NULL,
     PRIMARY KEY (election_id, user_id),
     INDEX (election_id),
     INDEX (user_id),
+    INDEX (precinct_id),
+    FOREIGN KEY (precinct_id) REFERENCES precinct(precinct_id)
+        ON DELETE RESTRICT ON UPDATE CASCADE,
     FOREIGN KEY (election_id) REFERENCES election(election_id)
         ON DELETE CASCADE ON UPDATE CASCADE,
     FOREIGN KEY (user_id) REFERENCES account(user_id)
@@ -265,4 +275,148 @@ CREATE TABLE IF NOT EXISTS audit_event (
     INDEX (request_id),
     FOREIGN KEY (request_id) REFERENCES profile_request(request_id)
         ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB;-- Precinct ballot configuration sources
+CREATE TABLE IF NOT EXISTS race (
+    race_id           INT AUTO_INCREMENT PRIMARY KEY,
+    election_id       INT          NOT NULL,
+    name              VARCHAR(255) NOT NULL,
+    display_order     INT          NOT NULL DEFAULT 0,
+    office_name       VARCHAR(255) NULL,
+    constituency_id   INT          NULL,
+    term_length_years INT          NULL,
+    unopposed         BOOLEAN      NOT NULL DEFAULT TRUE,
+    UNIQUE (election_id, race_id),
+    UNIQUE (election_id, name),
+    INDEX ix_race_order (election_id, display_order, race_id),
+    INDEX (constituency_id),
+    CHECK (display_order >= 0),
+    CHECK (CHAR_LENGTH(TRIM(name)) > 0),
+    FOREIGN KEY (election_id) REFERENCES election(election_id) ON DELETE CASCADE,
+    FOREIGN KEY (constituency_id)
+        REFERENCES electoral_constituency(constituency_id)
+        ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS candidate (
+    candidate_id      INT AUTO_INCREMENT PRIMARY KEY,
+    race_id           INT          NOT NULL,
+    name              VARCHAR(255) NOT NULL,
+    display_order     INT          NOT NULL DEFAULT 0,
+    vote_count        INT          NOT NULL DEFAULT 0 CHECK (vote_count >= 0),
+    party_affiliation VARCHAR(255) NULL,
+    biography         TEXT         NULL,
+    platform_summary  TEXT         NULL,
+    UNIQUE (race_id, name),
+    INDEX ix_candidate_order (race_id, display_order, candidate_id),
+    CHECK (display_order >= 0),
+    CHECK (CHAR_LENGTH(TRIM(name)) > 0),
+    FOREIGN KEY (race_id) REFERENCES race(race_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS race_applicability (
+    election_id INT NOT NULL,
+    precinct_id INT NOT NULL,
+    race_id     INT NOT NULL,
+    PRIMARY KEY (election_id, precinct_id, race_id),
+    INDEX ix_race_applicability_race (election_id, race_id),
+    FOREIGN KEY (election_id, precinct_id)
+        REFERENCES election_precinct(election_id, precinct_id) ON DELETE CASCADE,
+    FOREIGN KEY (election_id, race_id)
+        REFERENCES race(election_id, race_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS manager_assignment (
+    election_id        INT NOT NULL,
+    precinct_id        INT NOT NULL,
+    manager_account_id INT NOT NULL,
+    PRIMARY KEY (election_id, manager_account_id),
+    INDEX ix_manager_assignment_precinct (election_id, precinct_id),
+    FOREIGN KEY (election_id, precinct_id)
+        REFERENCES election_precinct(election_id, precinct_id) ON DELETE CASCADE,
+    FOREIGN KEY (manager_account_id) REFERENCES account(user_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS ballot (
+    ballot_id        INT AUTO_INCREMENT PRIMARY KEY,
+    election_id      INT         NOT NULL,
+    precinct_id      INT         NOT NULL,
+    revision         INT         NOT NULL DEFAULT 1,
+    snapshot         JSON        NOT NULL,
+    activation_start DATETIME(6) NULL,
+    activation_end   DATETIME(6) NULL,
+    UNIQUE (election_id, precinct_id),
+    CHECK (revision > 0),
+    CHECK (
+        (activation_start IS NULL AND activation_end IS NULL)
+        OR (activation_start IS NOT NULL AND activation_end IS NOT NULL
+            AND activation_start < activation_end)
+    ),
+    FOREIGN KEY (election_id, precinct_id)
+        REFERENCES election_precinct(election_id, precinct_id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+-- -----------------------------------------------------
+-- S3 UC01: precinct management and voter eligibility
+-- -----------------------------------------------------
+-- Polling location and election-office contact; one row per managed precinct.
+CREATE TABLE IF NOT EXISTS precinct_profile (
+    precinct_id            INT          PRIMARY KEY,
+    polling_location       VARCHAR(255) NOT NULL,
+    office_name            VARCHAR(255) NOT NULL,
+    office_phone           VARCHAR(50)  NOT NULL,
+    office_email           VARCHAR(255) NOT NULL,
+    office_mailing_address VARCHAR(255) NOT NULL,
+    FOREIGN KEY (precinct_id) REFERENCES precinct(precinct_id)
+        ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
+-- One row per covered ZIP+4; the primary key keeps coverage non-overlapping.
+CREATE TABLE IF NOT EXISTS precinct_zip_coverage (
+    zip         CHAR(5) NOT NULL,
+    zip_plus4   CHAR(4) NOT NULL,
+    precinct_id INT     NOT NULL,
+    PRIMARY KEY (zip, zip_plus4),
+    INDEX ix_zip_coverage_precinct (precinct_id, zip, zip_plus4),
+    FOREIGN KEY (precinct_id) REFERENCES precinct(precinct_id)
+        ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
+-- At most one constituency per elected body for each precinct.
+CREATE TABLE IF NOT EXISTS precinct_constituency (
+    precinct_id     INT          NOT NULL,
+    elected_body    VARCHAR(100) NOT NULL,
+    constituency_id INT          NOT NULL,
+    PRIMARY KEY (precinct_id, elected_body),
+    INDEX (constituency_id),
+    CHECK (CHAR_LENGTH(TRIM(elected_body)) > 0),
+    FOREIGN KEY (precinct_id) REFERENCES precinct(precinct_id)
+        ON DELETE CASCADE ON UPDATE CASCADE,
+    FOREIGN KEY (constituency_id)
+        REFERENCES electoral_constituency(constituency_id)
+        ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
+-- Marks that the election-start eligibility snapshot has been taken.
+CREATE TABLE IF NOT EXISTS election_eligibility_snapshot (
+    election_id INT         PRIMARY KEY,
+    taken_at    DATETIME(6) NOT NULL,
+    voter_count INT         NOT NULL CHECK (voter_count >= 0),
+    FOREIGN KEY (election_id) REFERENCES election(election_id)
+        ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
+-- -----------------------------------------------------
+-- S3 UC05: one vote per voter per election
+-- -----------------------------------------------------
+-- Records only THAT a voter voted. Nothing links a voter to a selection:
+-- selections only increment candidate.vote_count (UC05-FR01).
+CREATE TABLE IF NOT EXISTS election_participation (
+    election_id INT NOT NULL,
+    user_id     INT NOT NULL,
+    PRIMARY KEY (election_id, user_id),
+    INDEX (user_id),
+    FOREIGN KEY (election_id) REFERENCES election(election_id)
+        ON DELETE CASCADE ON UPDATE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES account(user_id)
+        ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;

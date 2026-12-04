@@ -30,7 +30,8 @@ from services.security.searchValidation import (
 logger = get_logger(__name__)
 
 
-def _account(session_token: str | None) -> tuple[int, str]:
+def resolve_search_actor(session_token: str | None) -> tuple[int, str]:
+    """Resolve the current actor and authorize voter search."""
     """The signed-in user's id and role, or (0, "") without a session."""
     account = session_service.get_session(session_token)
     if account is None:
@@ -43,7 +44,7 @@ def voter_search(*, session_token: str | None = None, **query: str | None) -> Re
     raw = {name: query.get(name) for name in SEARCH_QUERY}
     view = VoterSearchView(request=SearchRequest(), role="")
     try:
-        actor_user_id, view.role = _account(session_token)
+        actor_user_id, view.role = resolve_search_actor(session_token)
         view.options = voterSearchService.options()
         view.request = parse_search(raw)
     except Exception:
@@ -96,7 +97,7 @@ def voter_profile(
     view = VoterProfileView(back_url=back_to_search_url(query))
     voter_id = parse_voter_id((user_id or "").strip())
     try:
-        _, view.role = _account(session_token)
+        _, view.role = resolve_search_actor(session_token)
     except Exception:
         logger.exception("Voter profile session lookup failed")
         view.message = "Voter profiles are temporarily unavailable."
@@ -120,9 +121,7 @@ def voter_profile(
     except Exception:
         logger.exception("Voter profile lookup failed")
         view.message = "Unable to load this voter right now."
-        view.retry_url = (
-            f"{PROFILE_PATH}?{urlencode({'user_id': voter_id, **_carried(query)})}"
-        )
+        view.retry_url = f"{PROFILE_PATH}?{urlencode({'user_id': voter_id, **carried_search_params(query)})}"
         return view.render(HTTPStatus.SERVICE_UNAVAILABLE)
 
     if view.fields is None:
@@ -132,7 +131,8 @@ def voter_profile(
     return view.render()
 
 
-def _carried(query: dict[str, str | None]) -> dict[str, str]:
+def carried_search_params(query: dict[str, str | None]) -> dict[str, str]:
+    """Keep supported search parameters for profile navigation."""
     return {
         name: value.strip()
         for name in SEARCH_QUERY

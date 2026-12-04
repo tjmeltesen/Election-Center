@@ -1,83 +1,27 @@
 """UC01 profile approval checks against one SQL upload."""
 
-from collections.abc import Iterator
-from io import BytesIO
-from pathlib import Path
 from unittest import mock
 from urllib.parse import urlencode
 
+from sqlmodel import func, select
 import pytest
 
-from db.init_db import split_statements
-from models.accountdata import AccountData
+from models.auditing.audit import Audit
 from models.dbservice import DBService
-from PIL import Image
+from models.reviews import IdentificationEvidence, ProfileRequest
+from models.users.account import Account
+from models.users.user import User
 from services.external import Email, GmailService
 from services.internal import documentStorage as storage
-from services.security.hashing import hash_password, hash_token
 from support.http import simulate_request
-from support.mysql_server import reset_test_data
+from support.uc01 import ADMIN_TOKEN, PASSWORD, POLL_TOKEN, review_data, VOTER_TOKEN
 
-PASSWORD = "plan-password"
-PASSWORD_HASH = hash_password(PASSWORD, bytes.fromhex("11" * 16))
-ADMIN_TOKEN = "admin-reviewer"
-POLL_TOKEN = "poll-reviewer"
-VOTER_TOKEN = "voter-reviewer"
 ROUTE = "/requests/pending"
-UC01_SQL = Path(__file__).resolve().parent / "support" / "uc01.sql"
 
 
-@pytest.fixture(scope="module", autouse=True)
-def test_input(
-    test_schema: None, tmp_path_factory: pytest.TempPathFactory
-) -> Iterator[None]:
-    """Load support/uc01.sql once for every check in this module."""
-    reset_test_data()
-    with DBService.transaction() as cursor:
-        cursor.execute("SET @password_hash = %s", (PASSWORD_HASH,))
-        cursor.execute("SET @admin_token_hash = %s", (hash_token(ADMIN_TOKEN),))
-        cursor.execute("SET @poll_token_hash = %s", (hash_token(POLL_TOKEN),))
-        cursor.execute("SET @voter_token_hash = %s", (hash_token(VOTER_TOKEN),))
-        for statement in split_statements(UC01_SQL.read_text(encoding="utf-8")):
-            cursor.execute(statement)
-
-    image = BytesIO()
-    Image.new("RGB", (2, 2), "white").save(image, format="PNG")
-    with mock.patch.object(
-        storage, "DOCUMENT_DIRECTORY", tmp_path_factory.mktemp("evidence")
-    ):
-        with DBService.transaction() as cursor:
-            cursor.execute("SELECT request_id FROM profile_request")
-            request_ids = [row["request_id"] for row in cursor.fetchall()]
-            for request_id in request_ids:
-                documents = storage.stage_documents(
-                    [
-                        storage.UploadedDocument(
-                            content=image.getvalue(), document_type="image/png"
-                        )
-                        for _ in range(2)
-                    ]
-                )
-                for document in documents:
-                    cursor.execute(
-                        "INSERT INTO identification_evidence (request_id, document_type, document_reference) "
-                        "VALUES (%s, %s, %s)",
-                        (
-                            request_id,
-                            document.document_type,
-                            document.document_reference,
-                        ),
-                    )
-        with mock.patch.object(GmailService, "send_email"):
-            yield
-
-
-def _user(email: str) -> AccountData:
-    row = DBService.get_row(
-        "SELECT user_id FROM user_record WHERE email = %s", (email,)
-    )
-    assert row is not None
-    loaded = AccountData.get_by_id(int(row["user_id"]))
+def _user(email: str) -> Account:
+    user = DBService.execute(select(User).where(User.email == email)).one()
+    loaded = Account.get_by_id(user.user_id)
     assert loaded is not None
     return loaded
 
@@ -101,12 +45,9 @@ def _session_cookie(headers: list[tuple[str, str]]) -> str:
 
 
 def _audit_count(user_id: int) -> int:
-    row = DBService.get_row(
-        "SELECT COUNT(*) AS total FROM audit_event WHERE affected_user_id = %s",
-        (user_id,),
-    )
-    assert row is not None
-    return int(row["total"])
+    return DBService.execute(
+        select(func.count()).select_from(Audit).where(Audit.affected_user_id == user_id)
+    ).one()
 
 
 def test_administrator_sees_pending_requests_only() -> None:
@@ -135,6 +76,7 @@ def test_filter_requests_by_date() -> None:
     status, body = _open(start_date="2026-11-01", end_date="2026-11-01")
     assert status == 200
     assert b"Alice North" in body and b"Carol Administrator" in body
+    assert b"2026-11-01 00:00:00 UTC" in body
     assert b"Quinn Voter" not in body
 
 
@@ -142,6 +84,7 @@ def test_filter_requests_by_zip_code() -> None:
     status, body = _open(zip_code="00501")
     assert status == 200
     assert b"Alice North" in body and b"Carol Administrator" in body
+    assert b"2026-11-01 00:00:00 UTC" in body
     assert b"Quinn Voter" not in body
 
 
@@ -165,36 +108,38 @@ def test_reviewer_can_inspect_without_deciding() -> None:
     assert b"quiet-applicant@example.com" in body
     assert b"Document 1" in body and b"Document 2" in body
     assert ("Cache-Control", "no-store") in headers
-    evidence = DBService.get_rows(
-        "SELECT evidence_id, verified_at FROM identification_evidence WHERE request_id = %s",
-        (request_id,),
-    )
+    evidence = DBService.execute(
+        select(IdentificationEvidence).where(
+            IdentificationEvidence.request_id == request_id
+        )
+    ).all()
     for item in evidence:
         status, headers, content = simulate_request(
             "GET",
-            f"/requests/document?request_id={request_id}&evidence_id={item['evidence_id']}",
+            f"/requests/document?request_id={request_id}&evidence_id={item.evidence_id}",
             cookie=f"session_token={POLL_TOKEN}",
         )
         assert status == 200 and content.startswith(b"\x89PNG")
         assert ("Cache-Control", "no-store") in headers
-        assert item["verified_at"] is None
+        assert item.verified_at is None
     assert _user("quiet-applicant@example.com").account_status == "Pending"
-    request = DBService.get_row(
-        "SELECT request_status FROM profile_request WHERE applicant_user_id = %s",
-        (applicant.user_id,),
-    )
-    assert request is not None and request["request_status"] == "Pending"
+    request = DBService.execute(
+        select(ProfileRequest).where(
+            ProfileRequest.applicant_user_id == applicant.user_id
+        )
+    ).first()
+    assert request is not None and request.request_status == "Pending"
     assert _audit_count(int(applicant.user_id or 0)) == before
 
 
 def _request_id(email: str) -> int:
-    row = DBService.get_row(
-        "SELECT pr.request_id FROM profile_request pr JOIN user_record ur "
-        "ON ur.user_id = pr.applicant_user_id WHERE ur.email = %s",
-        (email,),
-    )
+    row = DBService.execute(
+        select(ProfileRequest)
+        .join(User, User.user_id == ProfileRequest.applicant_user_id)
+        .where(User.email == email)
+    ).first()
     assert row is not None
-    return int(row["request_id"])
+    return int(row.request_id)
 
 
 def _decide(
@@ -237,38 +182,36 @@ def test_reviewer_saves_decision_and_notifies(
         # Read through a separate connection: the full decision must already be committed.
         saved = _user(email)
         assert saved.account_status == status and saved.role_name == "Voter"
-        row = DBService.get_row(
-            "SELECT * FROM profile_request WHERE request_id = %s", (request_id,)
-        )
-        assert row is not None and row["request_status"] == status
+        row = DBService.execute(
+            select(ProfileRequest).where(ProfileRequest.request_id == request_id)
+        ).first()
+        assert row is not None and row.request_status == status
+        assert row.reviewer_user_id == reviewer.user_id and row.reviewed_at is not None
+        assert row.decision_notes == (reason or None)
+        audit = DBService.execute(
+            select(Audit).where(Audit.request_id == request_id)
+        ).first()
+        assert audit is not None and audit.actor_user_id == reviewer.user_id
         assert (
-            row["reviewer_user_id"] == reviewer.user_id
-            and row["reviewed_at"] is not None
+            audit.affected_user_id == applicant.user_id
+            and audit.occurred_at is not None
         )
-        assert row["decision_notes"] == (reason or None)
-        audit = DBService.get_row(
-            "SELECT * FROM audit_event WHERE request_id = %s",
-            (request_id,),
-        )
-        assert audit is not None and audit["actor_user_id"] == reviewer.user_id
-        assert (
-            audit["affected_user_id"] == applicant.user_id
-            and audit["occurred_at"] is not None
-        )
-        assert audit["action"] == ("approval" if decision == "Approve" else "denial")
-        assert audit["redacted_change_summary"] is None
-        evidence = DBService.get_rows(
-            "SELECT * FROM identification_evidence WHERE request_id = %s", (request_id,)
-        )
+        assert audit.action == ("approval" if decision == "Approve" else "denial")
+        assert audit.redacted_change_summary is None
+        evidence = DBService.execute(
+            select(IdentificationEvidence).where(
+                IdentificationEvidence.request_id == request_id
+            )
+        ).all()
         assert len(evidence) == 2
         assert all(
             (
                 (
-                    item["verified_by_user_id"] == reviewer.user_id
-                    and item["verified_at"] is not None
+                    item.verified_by_user_id == reviewer.user_id
+                    and item.verified_at is not None
                 )
                 if decision == "Approve"
-                else item["verified_at"] is None
+                else item.verified_at is None
             )
             for item in evidence
         )
@@ -376,12 +319,13 @@ def test_missing_evidence_blocks_approval_but_allows_pending_or_denial(
 ) -> None:
     email = "alice-north@example.com" if decision is None else "quinn-voter@example.com"
     request_id = _request_id(email)
-    row = DBService.get_row(
-        "SELECT document_reference FROM identification_evidence WHERE request_id = %s LIMIT 1",
-        (request_id,),
-    )
+    row = DBService.execute(
+        select(IdentificationEvidence).where(
+            IdentificationEvidence.request_id == request_id
+        )
+    ).first()
     assert row is not None
-    (storage.DOCUMENT_DIRECTORY / row["document_reference"]).unlink()
+    (storage.DOCUMENT_DIRECTORY / row.document_reference).unlink()
     before = _audit_count(int(_user(email).user_id or 0))
     status, _, body = simulate_request(
         "GET",

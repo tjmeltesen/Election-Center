@@ -1,0 +1,27 @@
+$head
+  <body>
+    <main class="precincts voting">
+      $navigation
+      <h1>Review your ballot</h1>
+      <p>$election · Precinct: $precinct</p>
+      <dl class="summary review">$choices</dl>
+      <p>
+        <strong>Once cast, your ballot cannot be changed.</strong> Your choices
+        are counted but never stored with your name.
+      </p>
+      <form
+        action="/vote/cast"
+        method="post"
+        class="ballot-form"
+        data-submit-feedback="Casting ballot..."
+      >
+        $hidden
+        $fields
+        <div class="actions">
+          <button type="submit">Cast my ballot</button>
+          <a href="$back_url">Change my choices</a>
+        </div>
+      </form>
+    </main>
+  </body>
+</html>

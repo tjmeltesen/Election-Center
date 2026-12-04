@@ -6,18 +6,29 @@
     <title>$title</title>
     <link rel="stylesheet" href="/static/css/base.css" />
     <link rel="stylesheet" href="/static/css/user_management.css" />
+    <link rel="stylesheet" href="/static/css/geography.css" />
+    <script src="/static/js/geography_search.js" defer></script>
   </head>
   <body>
-    <main>
+    <main class="geography-page">
       $navigation
       <h1>$title</h1>
       $levels
-      <section aria-labelledby="level-heading">
-        <h2 id="level-heading">$heading</h2>
+      <section class="geography-panel" aria-labelledby="level-heading">
+        <div class="geography-heading">
+          <h2 id="level-heading">$heading</h2>
+          $add_link
+        </div>
         <p id="geography-status" role="status">$message</p>
-        <p id="geography-summary">$summary</p>
-        $add_link
-        $filter
+        $context
+        <div class="geography-filters">
+          $filter
+          <label id="geography-search-control" hidden>
+            Search by name
+            <input type="search" id="geography-search" autocomplete="off" />
+          </label>
+        </div>
+        <p id="geography-summary" role="status">$summary</p>
         $table
       </section>
       <p><a href="/logout">Sign out</a></p>

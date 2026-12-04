@@ -1,16 +1,16 @@
-import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
+import unittest
 
 from controllers import login as login_controller
 from controllers.base.response import Response
-from models.userdata import UserData
-from models.accountdata import AccountData
+from models.users.account import Account
+from models.users.role import Role
+from models.users.user import User
 from services.security import session as session_service
 
 PASSWORD = "farigirafiscool"
-HASH = UserData.hash_for_storage(PASSWORD)
-
+HASH = User.hash_for_storage(PASSWORD)
 MAX = login_controller.MAX_FAILED_ATTEMPTS
 MINUTES = login_controller.LOCKOUT_MINUTES
 
@@ -38,7 +38,7 @@ def is_locked(body: Response) -> bool:
     return "locked" in page(body)
 
 
-def make_user(**overrides) -> AccountData:
+def make_user(**overrides) -> Account:
     fields = dict(
         name="ryan",
         password_hash=HASH,
@@ -53,7 +53,13 @@ def make_user(**overrides) -> AccountData:
     account_fields = {
         key: fields.pop(key) for key in ("failed_attempts", "locked_until")
     }
-    return AccountData(user_id=42, user_record=UserData(**fields), **account_fields)
+    return Account(
+        user_id=42,
+        role_id=1,
+        role=Role(role_id=1, role_name="Voter"),
+        user=User(**fields),
+        **account_fields,
+    )
 
 
 class LoginTests(unittest.TestCase):
@@ -61,15 +67,14 @@ class LoginTests(unittest.TestCase):
         self.user = make_user()
         patches = {
             "get_by_email": mock.patch.object(
-                AccountData, "get_by_email", return_value=self.user
+                User, "get_by_email", return_value=self.user.user
             ),
+            "account": mock.patch.object(Account, "get_by_id", return_value=self.user),
             "record": mock.patch.object(
-                AccountData, "record_failed_login", autospec=True, return_value=None
+                Account, "record_failed_login", autospec=True, return_value=None
             ),
-            "clear": mock.patch.object(
-                AccountData, "clear_failed_logins", autospec=True
-            ),
-            "set_password": mock.patch.object(UserData, "set_password", autospec=True),
+            "clear": mock.patch.object(Account, "clear_failed_logins", autospec=True),
+            "set_password": mock.patch.object(User, "set_password", autospec=True),
             "session": mock.patch.object(
                 session_service, "create_session", return_value="session-token"
             ),
@@ -103,7 +108,7 @@ class LoginTests(unittest.TestCase):
 
     def test_locked_account_refuses_even_correct_password(self):
         self.user.locked_until = utc_now() + timedelta(minutes=5)
-        with mock.patch.object(UserData, "password_matches") as matches:
+        with mock.patch.object(User, "password_matches") as matches:
             body = login_controller.login("ryan", PASSWORD)
         self.assertTrue(is_locked(body))
         matches.assert_not_called()  # no guessing while locked
@@ -123,11 +128,9 @@ class LoginTests(unittest.TestCase):
 
     def test_outdated_hash_is_upgraded_on_login(self):
         with mock.patch.object(login_controller.hashing, "SCRYPT_N", 2**10):
-            self.user.user_record.password_hash = UserData.hash_for_storage(PASSWORD)
+            self.user.user.password_hash = User.hash_for_storage(PASSWORD)
         self.assertTrue(is_home(login_controller.login("ryan", PASSWORD)))
-        self.mocks["set_password"].assert_called_once_with(
-            self.user.user_record, PASSWORD
-        )
+        self.mocks["set_password"].assert_called_once_with(self.user.user, PASSWORD)
 
     def test_current_hash_is_not_rewritten(self):
         login_controller.login("ryan", PASSWORD)
@@ -138,16 +141,14 @@ class LoginTests(unittest.TestCase):
             with self.subTest(status=status):
                 self.user.account_status = status
                 self.assertFalse(
-                    is_home(
-                        login_controller.login(self.user.user_record.email, PASSWORD)
-                    )
+                    is_home(login_controller.login(self.user.user.email, PASSWORD))
                 )
         self.mocks["session"].assert_not_called()
 
     def test_session_failure_does_not_show_success(self):
         self.mocks["session"].side_effect = RuntimeError("Database unavailable")
         with self.assertRaises(RuntimeError):
-            login_controller.login(self.user.user_record.email, PASSWORD)
+            login_controller.login(self.user.user.email, PASSWORD)
 
     def test_username_is_escaped_in_pages(self):
         self.mocks["get_by_email"].return_value = None

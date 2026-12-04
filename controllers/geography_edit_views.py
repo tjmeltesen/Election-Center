@@ -5,17 +5,19 @@ from http import HTTPStatus
 from controllers.base.navigation import account_navigation
 from controllers.base.rendering import render_page, template
 from controllers.base.response import Response
-from models.geography import GEOGRAPHY_LEVELS, GEOGRAPHY_PARENTS
-from models.geography_input import GeographyInput
+from models.geographic import GEOGRAPHY_LEVELS, GEOGRAPHY_PARENTS
+from models.geographic import GeographyInput
+from services.security.geographyValidation import valid_parent_id
 
-# the plural of each level, used in the back links
-LEVEL_PLURALS = {
-    "state": "states",
-    "county": "counties",
-    "city": "cities",
-    "precinct": "precincts",
-    "constituency": "constituencies",
+# singular/plural labels for geography levels
+LEVEL_NOUNS = {
+    "state": ("state", "states"),
+    "county": ("county", "counties"),
+    "city": ("city", "cities"),
+    "precinct": ("precinct", "precincts"),
+    "constituency": ("constituency", "constituencies"),
 }
+LEVEL_PLURALS = {level: plural for level, (_, plural) in LEVEL_NOUNS.items()}
 
 
 # the attribute that highlights a field with an error, blank when the field is fine
@@ -24,13 +26,22 @@ def _invalid(errors: dict[str, str], name: str) -> str:
 
 
 # the link back to the list for one level
-def back_url(level: str) -> str:
-    return f"/geography?level={level}"
+def back_url(level: str, parent_id: str = "") -> str:
+    """Return the list URL, scoped to the parent when available."""
+    url = f"/geography?level={level}"
+    parent = GEOGRAPHY_PARENTS.get(level)
+    if parent and valid_parent_id(parent_id):
+        url += f"&{parent}_id={parent_id}"
+    return url
 
 
 # the link to the add form for one level
-def add_url(level: str) -> str:
-    return f"/geography/new?level={level}"
+def add_url(level: str, parent_id: str = "") -> str:
+    """Return the create form URL with a preselected parent when available."""
+    url = f"/geography/new?level={level}"
+    if level in GEOGRAPHY_PARENTS and valid_parent_id(parent_id):
+        url += f"&parent_id={parent_id}"
+    return url
 
 
 # the link to the edit form for one unit
@@ -65,21 +76,22 @@ class GeographyFormView:
     mapping_choices: list[tuple[int, str]] = field(default_factory=list)
     dependency_note: str = ""
 
-    # the line about what depends on the unit, nothing on an add form or without a note
-    def _dependency_note(self) -> str:
-        if self.unit_id is None or not self.dependency_note:
-            return ""
-        return template("geography/dependency_note.html").substitute(
-            note=escape(self.dependency_note)
-        )
-
-    # the link to the delete page, only an edit form has one
-    def _delete_link(self) -> str:
+    def _delete_section(self) -> str:
         if self.unit_id is None:
             return ""
-        return template("geography/delete_link.html").substitute(
-            url=escape(delete_url(self.level, self.unit_id)),
-            noun=escape(GEOGRAPHY_LEVELS[self.level].lower()),
+        noun = escape(GEOGRAPHY_LEVELS[self.level].lower())
+        return template("geography/dependency_note.html").substitute(
+            note=escape(self.dependency_note),
+            noun=noun,
+            delete_link=template("geography/delete_link.html").substitute(
+                url=escape(delete_url(self.level, self.unit_id)),
+                noun=noun,
+            ),
+            related=(
+                template("geography/city_links.html").substitute(city_id=self.unit_id)
+                if self.level == "city"
+                else ""
+            ),
         )
 
     # builds the fields only some levels have
@@ -172,10 +184,21 @@ class GeographyFormView:
             status=status,
             title=escape(f"{'Edit' if editing else 'Add'} {label.lower()}"),
             action="/geography/edit" if editing else "/geography/new",
-            back_url=escape(back_url(self.level)),
+            back_url=escape(back_url(self.level, self.data.parent_id)),
             plural=escape(LEVEL_PLURALS[self.level]),
-            dependency_note=self._dependency_note(),
-            delete_link=self._delete_link(),
+            delete_section=self._delete_section(),
+            precinct_manage=(
+                template("geography/precinct_manage_link.html").substitute(
+                    precinct_id=self.unit_id
+                )
+                if editing and self.level == "precinct" and self.role == "Administrator"
+                else ""
+            ),
+            precinct_mapping_help=(
+                "Save the precinct, then open Edit to map it to a constituency."
+                if not editing and self.level == "precinct"
+                else ""
+            ),
             error_summary=error_summary,
             csrf_token=escape(self.csrf_token),
             level=escape(self.level),
@@ -210,6 +233,7 @@ class GeographyResultView:
     level: str
     name: str
     outcome: str = "added"
+    parent_id: str = ""
 
     # puts the success page together
     # added is a 201 created, the other two are a plain 200
@@ -224,6 +248,6 @@ class GeographyResultView:
             message=escape(f"{label} {self.name} {message_end}"),
             noun=escape(label.lower()),
             plural=escape(LEVEL_PLURALS[self.level]),
-            add_url=escape(add_url(self.level)),
-            back_url=escape(back_url(self.level)),
+            add_url=escape(add_url(self.level, self.parent_id)),
+            back_url=escape(back_url(self.level, self.parent_id)),
         )

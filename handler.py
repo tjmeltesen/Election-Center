@@ -13,12 +13,54 @@ from controllers.account_creation import (
     create_account_submission,
     resend_submission,
 )
+from controllers.election_release import race_release_form, release_race
 from controllers.password_setup import password_setup_form, password_setup_submission
-from controllers.controllers import (
-    not_found_controller,
-    root_controller,
+from controllers.base.rendering import not_found_controller, root_controller
+from controllers.ballots import (
+    ballot_activate,
+    ballot_approval_data,
+    ballot_creation_data,
+    ballot_generate,
+    ballot_json,
+    ballot_list_data,
+    ballot_page,
+    ballot_preview_data,
+    ballot_setup_data,
+    ballot_setup_submit,
 )
 from controllers.geography import geography_dashboard
+from controllers.election import election_dashboard
+from controllers.election_delete import (
+    election_delete_form,
+    election_delete_submission,
+)
+from controllers.election_edit import (
+    candidate_edit_form,
+    candidate_edit_submission,
+    candidate_form,
+    candidate_submission,
+    election_edit_form,
+    election_edit_submission,
+    election_form,
+    election_submission,
+    race_edit_form,
+    race_edit_submission,
+    race_form,
+    race_submission,
+)
+from controllers.precincts import (
+    precinct_constituency_link,
+    precinct_constituency_unlink,
+    precinct_coverage_add,
+    precinct_coverage_remove,
+    precinct_create,
+    precinct_list,
+    precinct_manage,
+    precinct_manager_assign,
+    precinct_manager_unassign,
+    precinct_new_form,
+    precinct_profile_submit,
+)
 from controllers.geography_delete import (
     geography_delete_form,
     geography_delete_submission,
@@ -39,6 +81,7 @@ from controllers.recovery import (
     submit_recovery,
 )
 from controllers.register import register, register_form
+from controllers.voting import vote_ballot, vote_cast, vote_done, vote_home, vote_review
 from controllers.user_management import user_account_details, user_accounts
 from controllers.voter_search import SEARCH_QUERY, voter_profile, voter_search
 from controllers.pending_requests import pending_requests
@@ -78,9 +121,34 @@ GET_ROUTES: dict[str, Callable[..., Response | bytes]] = {
     "/geography/new": geography_form,
     "/geography/edit": geography_edit_form,
     "/geography/delete": geography_delete_form,
+    "/elections": election_dashboard,
+    "/elections/new": election_form,
+    "/elections/edit": election_edit_form,
+    "/elections/races/new": race_form,
+    "/elections/races/edit": race_edit_form,
+    "/elections/races/release": race_release_form,
+    "/elections/candidates/new": candidate_form,
+    "/elections/candidates/edit": candidate_edit_form,
+    "/elections/delete": election_delete_form,
     "/account_settings": account_settings_form,
+    "/ballots": ballot_page,
+    "/ballots/data": ballot_list_data,
+    "/ballots/new": ballot_page,
+    "/ballots/new/data": ballot_creation_data,
+    "/ballots/preview": ballot_page,
+    "/ballots/preview/data": ballot_preview_data,
+    "/ballots/approve": ballot_page,
+    "/ballots/approve/data": ballot_approval_data,
+    "/ballots/setup": ballot_page,
+    "/ballots/setup/data": ballot_setup_data,
     "/voters": voter_search,
     "/voters/profile": voter_profile,
+    "/precincts": precinct_list,
+    "/precincts/new": precinct_new_form,
+    "/precincts/manage": precinct_manage,
+    "/vote": vote_home,
+    "/vote/ballot": vote_ballot,
+    "/vote/done": vote_done,
 }
 
 POST_ROUTES: dict[str, Callable[..., Response]] = {
@@ -95,11 +163,32 @@ POST_ROUTES: dict[str, Callable[..., Response]] = {
     "/users/account/role": role_submission,
     "/users/account/status": status_submission,
     "/password-setup": password_setup_submission,
+    "/ballots/generate": ballot_generate,
+    "/ballots/activate": ballot_activate,
+    "/ballots/setup": ballot_setup_submit,
     "/geography/new": geography_submission,
     "/geography/edit": geography_edit_submission,
     "/geography/delete": geography_delete_submission,
+    "/elections/new": election_submission,
+    "/elections/edit": election_edit_submission,
+    "/elections/races/new": race_submission,
+    "/elections/races/edit": race_edit_submission,
+    "/elections/races/release": release_race,
+    "/elections/candidates/new": candidate_submission,
+    "/elections/candidates/edit": candidate_edit_submission,
+    "/elections/delete": election_delete_submission,
     "/logout": logout,
     "/users/update": update_account_submission,
+    "/precincts/new": precinct_create,
+    "/precincts/profile": precinct_profile_submit,
+    "/precincts/coverage/add": precinct_coverage_add,
+    "/precincts/coverage/remove": precinct_coverage_remove,
+    "/precincts/constituency/link": precinct_constituency_link,
+    "/precincts/constituency/unlink": precinct_constituency_unlink,
+    "/precincts/manager/assign": precinct_manager_assign,
+    "/precincts/manager/unassign": precinct_manager_unassign,
+    "/vote/review": vote_review,
+    "/vote/cast": vote_cast,
 }
 
 # Every route must declare public, password-setup, or role-restricted access.
@@ -120,6 +209,9 @@ PUBLIC_ROUTES = {
 }
 PASSWORD_SETUP_ROUTES = {"/password-setup"}
 
+# form fields where every submitted value is kept, like a checkbox group
+MULTI_VALUE_FIELDS = {"precinct_ids"}
+
 ROUTE_PERMISSIONS: dict[str, set[str]] = {
     "/home": ALLOWED_ROLES,
     "/account_settings": ALLOWED_ROLES,
@@ -128,10 +220,31 @@ ROUTE_PERMISSIONS: dict[str, set[str]] = {
     "/requests/document": {"Administrator", "Poll Manager"},
     "/requests/decision": {"Administrator", "Poll Manager"},
     "/requests/pending": {"Administrator", "Poll Manager"},
+    "/ballots": {"Administrator", "Poll Manager"},
+    "/ballots/data": {"Administrator", "Poll Manager"},
+    "/ballots/new": {"Administrator"},
+    "/ballots/new/data": {"Administrator"},
+    "/ballots/preview": {"Administrator", "Poll Manager"},
+    "/ballots/preview/data": {"Administrator", "Poll Manager"},
+    "/ballots/approve": {"Administrator", "Poll Manager"},
+    "/ballots/approve/data": {"Administrator", "Poll Manager"},
+    "/ballots/generate": {"Administrator"},
+    "/ballots/activate": {"Administrator", "Poll Manager"},
+    "/ballots/setup": {"Administrator"},
+    "/ballots/setup/data": {"Administrator"},
     "/geography": {"Administrator", "Poll Manager"},
     "/geography/new": {"Administrator", "Poll Manager"},
     "/geography/edit": {"Administrator", "Poll Manager"},
     "/geography/delete": {"Administrator", "Poll Manager"},
+    "/elections": {"Administrator", "Poll Manager"},
+    "/elections/new": {"Administrator"},
+    "/elections/edit": {"Administrator"},
+    "/elections/races/new": {"Administrator"},
+    "/elections/races/edit": {"Administrator"},
+    "/elections/races/release": {"Administrator", "Poll Manager"},
+    "/elections/candidates/new": {"Administrator"},
+    "/elections/candidates/edit": {"Administrator"},
+    "/elections/delete": {"Administrator"},
     "/users": {"Administrator"},
     "/users/account": {"Administrator"},
     "/users/create": {"Administrator"},
@@ -140,6 +253,23 @@ ROUTE_PERMISSIONS: dict[str, set[str]] = {
     "/users/account/status": {"Administrator"},
     "/voters": {"Administrator", "Poll Manager"},
     "/voters/profile": {"Administrator", "Poll Manager"},
+    # S3 UC01: precinct management is Administrator-only (UC01-FR01).
+    "/precincts": {"Administrator"},
+    "/precincts/new": {"Administrator"},
+    "/precincts/manage": {"Administrator"},
+    "/precincts/profile": {"Administrator"},
+    "/precincts/coverage/add": {"Administrator"},
+    "/precincts/coverage/remove": {"Administrator"},
+    "/precincts/constituency/link": {"Administrator"},
+    "/precincts/constituency/unlink": {"Administrator"},
+    "/precincts/manager/assign": {"Administrator"},
+    "/precincts/manager/unassign": {"Administrator"},
+    # S3 UC05: only Voters cast ballots.
+    "/vote": {"Voter"},
+    "/vote/ballot": {"Voter"},
+    "/vote/review": {"Voter"},
+    "/vote/cast": {"Voter"},
+    "/vote/done": {"Voter"},
 }
 
 # GET query input is opt-in and separate from trusted session/cookie context.
@@ -153,39 +283,120 @@ CONTROLLER_QUERY: dict[Callable[..., object], tuple[str, ...]] = {
     geography_form: ("level", "parent_id"),
     geography_edit_form: ("level", "unit_id"),
     geography_delete_form: ("level", "unit_id"),  # the delete page reads these too
+    election_dashboard: (
+        "tab",
+        "status",
+        "date",
+        "q",
+        "election_id",
+        "office",
+        "race_id",
+    ),
+    election_edit_form: ("election_id",),
+    race_form: ("election_id",),
+    race_edit_form: ("race_id",),
+    race_release_form: ("race_id",),
+    candidate_form: ("race_id",),
+    candidate_edit_form: ("candidate_id",),
+    election_delete_form: ("kind", "record_id"),
+    ballot_page: ("election_name", "precinct_search", "election_id", "precinct_id"),
+    ballot_list_data: (
+        "election_name",
+        "precinct_search",
+        "election_id",
+        "precinct_id",
+    ),
+    ballot_preview_data: ("election_id", "precinct_id"),
+    ballot_approval_data: ("election_id", "precinct_id"),
+    ballot_setup_data: ("election_id", "precinct_id"),
     voter_search: SEARCH_QUERY,
     voter_profile: ("user_id", *SEARCH_QUERY),
+    precinct_list: ("notice",),
+    precinct_manage: ("precinct_id", "notice"),
+    vote_ballot: ("election_id",),
 }
 
-# Trusted arguments required by each controller, independent of its route URL.
-CONTROLLER_CONTEXT: dict[Callable[..., object], tuple[str, ...]] = {
-    home: ("session_token",),
-    review_request: ("session_token",),
-    review_document: ("session_token",),
-    submit_decision: ("session_token",),
-    pending_requests: ("session_token",),
-    geography_dashboard: ("session_token",),
-    geography_form: ("session_token",),
-    geography_submission: ("session_token",),
-    geography_edit_form: ("session_token",),
-    geography_edit_submission: ("session_token",),
-    geography_delete_form: ("session_token",),
-    geography_delete_submission: ("session_token",),
+# Trusted cookie args; most authenticated controllers only need session_token.
+_SESSION_CONTEXT = frozenset(
+    {
+        home,
+        review_request,
+        review_document,
+        submit_decision,
+        pending_requests,
+        geography_dashboard,
+        geography_form,
+        geography_submission,
+        geography_edit_form,
+        geography_edit_submission,
+        geography_delete_form,
+        geography_delete_submission,
+        election_dashboard,
+        election_form,
+        election_submission,
+        election_edit_form,
+        election_edit_submission,
+        race_form,
+        race_submission,
+        race_edit_form,
+        race_edit_submission,
+        race_release_form,
+        release_race,
+        candidate_form,
+        candidate_submission,
+        candidate_edit_form,
+        candidate_edit_submission,
+        election_delete_form,
+        election_delete_submission,
+        user_account_details,
+        creation_form,
+        create_account_submission,
+        resend_submission,
+        role_submission,
+        status_submission,
+        ballot_page,
+        ballot_list_data,
+        ballot_creation_data,
+        ballot_preview_data,
+        ballot_generate,
+        ballot_activate,
+        ballot_setup_data,
+        ballot_setup_submit,
+        voter_search,
+        voter_profile,
+        account_settings_form,
+        update_account_submission,
+        precinct_list,
+        precinct_new_form,
+        precinct_create,
+        precinct_manage,
+        precinct_profile_submit,
+        precinct_coverage_add,
+        precinct_coverage_remove,
+        precinct_constituency_link,
+        precinct_constituency_unlink,
+        precinct_manager_assign,
+        precinct_manager_unassign,
+        vote_home,
+        vote_ballot,
+        vote_review,
+        vote_cast,
+        vote_done,
+    }
+)
+_CONTROLLER_CONTEXT_SPECIAL: dict[Callable[..., object], tuple[str, ...]] = {
+    ballot_approval_data: ("session_token", "ballot_review_proof"),
     logout: ("session_token", "password_setup_token"),
-    user_account_details: ("session_token",),
-    creation_form: ("session_token",),
-    create_account_submission: ("session_token",),
-    resend_submission: ("session_token",),
-    role_submission: ("session_token",),
-    status_submission: ("session_token",),
-    voter_search: ("session_token",),
-    voter_profile: ("session_token",),
     password_setup_form: ("password_setup_token",),
     password_setup_submission: ("password_setup_token",),
     one_time_code_validation: ("recovery_token",),
     new_password_submission: ("recovery_token",),
-    account_settings_form: ("session_token",),
-    update_account_submission: ("session_token",),
+}
+
+_BALLOT_MUTATIONS = {
+    "/ballots/activate",
+    "/ballots/generate",
+    "/ballots/setup",
 }
 
 
@@ -219,10 +430,15 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
         self, controller: Callable[..., object]
     ) -> dict[str, str | None]:
         """Supply trusted cookies for the controller's declared arguments."""
-        return {
-            name: self._extract_session_token(name)
-            for name in CONTROLLER_CONTEXT.get(controller, ())
-        }
+        names = _CONTROLLER_CONTEXT_SPECIAL.get(controller)
+        if names is None:
+            names = ("session_token",) if controller in _SESSION_CONTEXT else ()
+        return {name: self._extract_session_token(name) for name in names}
+
+    def _ballot_wants_json(self, path: str) -> bool:
+        return (path.startswith("/ballots/") and path.endswith("/data")) or (
+            self.command == "POST" and path in _BALLOT_MUTATIONS
+        )
 
     def _authorize_route(self, path: str) -> bool:
         """Apply the same role checks and response headers for GET and POST."""
@@ -237,6 +453,15 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
         permission_error = check_permission(user_role, required_roles)
         if permission_error is None:
             return True
+        if self._ballot_wants_json(path):
+            status = permission_error.status
+            message = (
+                "Authentication required."
+                if status == HTTPStatus.UNAUTHORIZED
+                else "Access denied."
+            )
+            self.send_controller_response(ballot_json({"error": message}, status))
+            return False
         permission_error.headers = {
             **(permission_error.headers or {}),
             "Cache-Control": "no-store",
@@ -332,7 +557,9 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
     ) -> None:
         """Send form errors and contain failures while sending a generic 503."""
         try:
-            if path == "/register":
+            if self._ballot_wants_json(path):
+                self.send_controller_response(ballot_json({"error": message}, status))
+            elif path == "/register":
                 if status == HTTPStatus.SERVICE_UNAVAILABLE:
                     message = "Registration failed. Please try again later."
                 self.send_controller_response(register_form(message, status))
@@ -363,6 +590,8 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
             "multipart/form-data"
         )
         limit = MAX_MULTIPART_BYTES if multipart else 4096
+        if path.startswith("/elections/"):
+            limit = 64 * 1024
         if length < 0:
             self._submission_error(path, "Invalid form submission.")
             return None
@@ -410,13 +639,23 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
                 )
             )
             return None
+        if path in {"/vote/review", "/vote/cast"} and any(
+            len(values) > 1 for values in parsed.values()
+        ):
+            self._submission_error(path, "Select at most one candidate in each race.")
+            return None
         if (
             path == "/users/account/status"
             and len(parsed.get("account_status", [])) > 1
         ):
             self._submission_error(path, "Select exactly one supported status.")
             return None
-        return normalize_submission({key: values[0] for key, values in parsed.items()})
+        return normalize_submission(
+            {
+                key: tuple(values) if key in MULTI_VALUE_FIELDS else values[0]
+                for key, values in parsed.items()
+            }
+        )
 
     def do_POST(self) -> None:
         self._response_started = False

@@ -2,7 +2,8 @@
 
 from http import HTTPStatus
 
-from controllers.account_creation_views import PasswordSetupView, message_response
+from controllers.account_creation_views import PasswordSetupView
+from controllers.base.view_helpers import message_response
 from controllers.base.response import Response
 from services.internal import passwordSetupService
 from services.logger import get_logger

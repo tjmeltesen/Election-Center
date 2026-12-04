@@ -51,14 +51,14 @@ class SearchRequest:
         return not self.errors
 
 
-def _whole_number(value: str, maximum: int) -> int | None:
+def parse_bounded_number(value: str, maximum: int) -> int | None:
     if not _DIGITS.fullmatch(value):
         return None
     number = int(value)
     return number if number <= maximum else None
 
 
-def _name(value: str) -> str:
+def parse_search_name(value: str) -> str:
     name = normalize_name(value)
     if len(name) > MAX_TEXT_LENGTH:
         raise ValueError(f"Name must be at most {MAX_TEXT_LENGTH} characters")
@@ -66,20 +66,20 @@ def _name(value: str) -> str:
 
 
 def parse_voter_id(value: str) -> int | None:
-    number = _whole_number(value, MAX_ID)
+    number = parse_bounded_number(value, MAX_ID)
     return number if number is not None and number >= 1 else None
 
 
-def _voter_id(value: str) -> int:
+def require_voter_id(value: str) -> int:
     number = parse_voter_id(value)
     if number is None:
         raise ValueError("Voter ID must be a positive whole number")
     return number
 
 
-def _age(label: str) -> Callable[[str], int]:
+def age_parser(label: str) -> Callable[[str], int]:
     def check(value: str) -> int:
-        number = _whole_number(value, MAX_AGE)
+        number = parse_bounded_number(value, MAX_AGE)
         if number is None:
             raise ValueError(f"{label} must be a whole number from 0 to {MAX_AGE}")
         return number
@@ -87,9 +87,9 @@ def _age(label: str) -> Callable[[str], int]:
     return check
 
 
-def _geography_id(level: str) -> Callable[[str], int]:
+def geography_id_parser(level: str) -> Callable[[str], int]:
     def check(value: str) -> int:
-        number = _whole_number(value, MAX_ID)
+        number = parse_bounded_number(value, MAX_ID)
         if number is None or number < 1:
             raise ValueError(f"Select a {level} from the list")
         return number
@@ -97,13 +97,13 @@ def _geography_id(level: str) -> Callable[[str], int]:
     return check
 
 
-def _zip(value: str) -> str:
+def parse_search_zip(value: str) -> str:
     if not valid_zip(value):
         raise ValueError("ZIP code must be exactly five digits")
     return value
 
 
-def _status(value: str) -> str:
+def parse_search_status(value: str) -> str:
     status = normalize_account_status(value)
     if status is None:
         raise ValueError("Select a registration status from the list")
@@ -111,20 +111,20 @@ def _status(value: str) -> str:
 
 
 _FIELD_RULES: dict[str, Callable[[str], object]] = {
-    "name": _name,
-    "voter_id": _voter_id,
-    "min_age": _age("Minimum age"),
-    "max_age": _age("Maximum age"),
-    "state_id": _geography_id("state"),
-    "county_id": _geography_id("county"),
-    "city_id": _geography_id("city"),
-    "zip": _zip,
-    "precinct_id": _geography_id("precinct"),
-    "status": _status,
+    "name": parse_search_name,
+    "voter_id": require_voter_id,
+    "min_age": age_parser("Minimum age"),
+    "max_age": age_parser("Maximum age"),
+    "state_id": geography_id_parser("state"),
+    "county_id": geography_id_parser("county"),
+    "city_id": geography_id_parser("city"),
+    "zip": parse_search_zip,
+    "precinct_id": geography_id_parser("precinct"),
+    "status": parse_search_status,
 }
 
 
-def _check_geography(parsed: dict[str, object], errors: dict[str, str]) -> None:
+def check_geography_filters(parsed: dict[str, object], errors: dict[str, str]) -> None:
     for depth, level in enumerate(GEOGRAPHY_LEVELS):
         key = f"{level}_id"
         unit_id = parsed.get(key)
@@ -162,7 +162,7 @@ def parse_search(raw: Mapping[str, str | None]) -> SearchRequest:
     if isinstance(min_age, int) and isinstance(max_age, int) and min_age > max_age:
         request.errors["max_age"] = "Maximum age must be at least the minimum age"
 
-    _check_geography(parsed, request.errors)
+    check_geography_filters(parsed, request.errors)
 
     sort = (raw.get("sort") or "").strip()
     direction = (raw.get("dir") or "").strip().lower()
@@ -171,7 +171,7 @@ def parse_search(raw: Mapping[str, str | None]) -> SearchRequest:
 
     page = (raw.get("page") or "").strip()
     if page:
-        number = _whole_number(page, MAX_PAGE)
+        number = parse_bounded_number(page, MAX_PAGE)
         if number is None or number < 1:
             request.errors["page"] = "Invalid page number"
         else:

@@ -1,15 +1,11 @@
 from http import HTTPStatus
 
-from controllers.account_creation_views import message_response
+from controllers.base.view_helpers import message_response
 from controllers.base.response import Response
 from controllers.geography_edit_views import GeographyFormView, GeographyResultView
-from models.geography import (
-    GEOGRAPHY_CREATE_LEVELS,
-    GEOGRAPHY_EDIT_LEVELS,
-    GEOGRAPHY_LEVELS,
-    GEOGRAPHY_ROLES,
-)
-from models.geography_input import GeographyInput, GeographyValidationError
+from models.geographic import GEOGRAPHY_LEVELS, GEOGRAPHY_ROLES
+from models.geographic import GeographyInput
+from models.geographic.errors import GeographyValidationError
 from services.internal import geographyService
 from services.logger import get_logger
 from services.security import session
@@ -160,7 +156,7 @@ def geography_form(
         return denial
     assert role is not None
     # only the levels that can be added get a form
-    if level not in GEOGRAPHY_CREATE_LEVELS:
+    if level not in GEOGRAPHY_LEVELS:
         return _unsupported_level()
     # load the dropdown choices, if that fails show a 503
     try:
@@ -198,7 +194,7 @@ def geography_submission(
         )
     # only the levels that can be added get saved
     level = _text(submission, "level")
-    if level not in GEOGRAPHY_CREATE_LEVELS:
+    if level not in GEOGRAPHY_LEVELS:
         return _unsupported_level()
     # keep what they typed so a failed save can show it again
     data = GeographyInput(
@@ -248,7 +244,9 @@ def geography_submission(
             parent_choices=_choices_or_empty(level),
         ).render(HTTPStatus.SERVICE_UNAVAILABLE)
     # it saved, show the success page
-    return GeographyResultView(role, level, saved_name).render()
+    return GeographyResultView(
+        role, level, saved_name, parent_id=data.parent_id
+    ).render()
 
 
 # the edit form, GET /geography/edit
@@ -265,7 +263,7 @@ def geography_edit_form(
         return denial
     assert role is not None
     # only the levels that can be edited get a form
-    if level not in GEOGRAPHY_EDIT_LEVELS:
+    if level not in GEOGRAPHY_LEVELS:
         return _unsupported_level()
     try:
         number = _unit_id(unit_id)
@@ -317,7 +315,7 @@ def geography_edit_submission(
         )
     # only the levels that can be edited get saved
     level = _text(submission, "level")
-    if level not in GEOGRAPHY_EDIT_LEVELS:
+    if level not in GEOGRAPHY_LEVELS:
         return _unsupported_level()
     try:
         number = _unit_id(_text(submission, "unit_id"))

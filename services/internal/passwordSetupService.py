@@ -2,22 +2,17 @@
 
 import hmac
 
-from models.accountdata import AccountData
+from models.users.account import Account
 from models.dbservice import DBService
-from models.recoverydata import RecoveryDBConnector
-from models.userdata import UserData
+from models.users.user import User
 from services.security import session
 from services.security.submissionValidation import valid_password
 
 
-def get_approved_account(user_id: int) -> AccountData:
+def get_approved_account(user_id: int) -> Account:
     """Read account and credential state before replacing credentials."""
-    account = AccountData.get_by_id(user_id)
-    if (
-        account is None
-        or account.user_record is None
-        or account.account_status != "Approved"
-    ):
+    account = Account.get_by_id(user_id)
+    if account is None or account.user is None or account.account_status != "Approved":
         raise ValueError("Account is unavailable for password setup or recovery")
     return account
 
@@ -26,9 +21,9 @@ def start_password_setup(user_id: int, expected_password_hash: str) -> str:
     """Bind a restricted session to the temporary credential just verified at login."""
     with DBService.credential_lock(user_id):
         account = get_approved_account(user_id)
-        assert account.user_record is not None
+        assert account.user is not None
         if not account.must_change_password or not hmac.compare_digest(
-            account.user_record.password_hash, expected_password_hash
+            account.user.password_hash, expected_password_hash
         ):
             raise ValueError("Temporary credentials have changed; sign in again")
         return session.create_session(user_id)
@@ -44,24 +39,21 @@ def complete_password_setup(
     if setup_session is None:
         raise ValueError("Password setup session is invalid or expired")
     user_id: int = setup_session["user_id"]
-    password_hash = UserData.hash_for_storage(new_password)
-    with DBService.credential_lock(user_id):
+    password_hash = User.hash_for_storage(new_password)
+    with DBService.credential_lock(user_id), DBService.transaction():
         account = get_approved_account(user_id)
         _require_live_setup_session(token, user_id, account)
-        assert account.user_record is not None
-        if account.user_record.password_matches(new_password):
+        assert account.user is not None
+        if account.user.password_matches(new_password):
             raise ValueError("Choose a password different from the temporary password")
-        UserData.save_password_hash(user_id, password_hash)
-        session.revoke_user_sessions(user_id)
-        RecoveryDBConnector.consume_for_user(user_id)
-        AccountData.reset_login_state(user_id)
+        Account.replace_credentials(user_id, password_hash, require_setup=False)
     return user_id
 
 
 def _require_live_setup_session(
     token: str | None,
     user_id: int,
-    account: AccountData,
+    account: Account,
 ) -> None:
     if not token or not account.must_change_password:
         raise ValueError("Password setup is no longer available")

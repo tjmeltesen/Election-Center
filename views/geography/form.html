@@ -14,41 +14,44 @@
       $navigation
       <h1>$title</h1>
       <p><a href="$back_url">Back to $plural</a></p>
-      $dependency_note
-      <ul id="creation-errors" role="alert">
-        $error_summary
-      </ul>
-      <form
-        action="$action"
-        method="post"
-        aria-label="$title"
-        data-submit-feedback="Saving..."
-      >
-        <input type="hidden" name="csrf_token" value="$csrf_token" />
-        <input type="hidden" name="level" value="$level" />
-        $unit_field
-        $parent_field
-        <label for="name"
-          >$label name
-          <input
-            id="name"
-            name="name"
-            value="$name"
-            maxlength="255"
-            required
-            autocomplete="off"
-            aria-describedby="name-error"
-            $name_invalid
-          />
-          <span id="name-error">$name_error</span>
-        </label>
-        $extra_fields
-        <div class="actions">
-          <button type="submit">Save</button
-          ><a href="$back_url">Cancel</a>
-          $delete_link
-        </div>
-      </form>
+      <div class="geography-panel geography-editor">
+        <ul id="creation-errors" role="alert">
+          $error_summary
+        </ul>
+        <form
+          action="$action"
+          method="post"
+          aria-label="$title"
+          data-submit-feedback="Saving..."
+        >
+          <input type="hidden" name="csrf_token" value="$csrf_token" />
+          <input type="hidden" name="level" value="$level" />
+          $unit_field
+          $parent_field
+          <label for="name"
+            >$label name
+            <input
+              id="name"
+              name="name"
+              value="$name"
+              maxlength="255"
+              required
+              autocomplete="off"
+              aria-describedby="name-error"
+              $name_invalid
+            />
+            <span id="name-error">$name_error</span>
+          </label>
+          $extra_fields
+          <p class="geography-mapping-help">$precinct_mapping_help</p>
+          <div class="actions">
+            <button type="submit">Save</button
+            ><a href="$back_url">Cancel</a>
+          </div>
+        </form>
+        $precinct_manage
+      </div>
+      $delete_section
       <p><a href="/logout">Sign out</a></p>
     </main>
   </body>

@@ -69,7 +69,7 @@ def search_url(
     return f"{path}?{urlencode(query)}" if query else path
 
 
-def _field_state(request: SearchRequest, name: str) -> dict[str, str]:
+def search_field_state(request: SearchRequest, name: str) -> dict[str, str]:
     error = request.errors.get(name, "")
     return {
         "name": name,
@@ -80,7 +80,7 @@ def _field_state(request: SearchRequest, name: str) -> dict[str, str]:
     }
 
 
-def _text_field(
+def render_text_field(
     request: SearchRequest,
     name: str,
     *,
@@ -88,14 +88,14 @@ def _text_field(
     maxlength: int = 255,
 ) -> str:
     return template("voter_search/text_field.html").substitute(
-        _field_state(request, name),
+        search_field_state(request, name),
         value=escape(request.values.get(name, ""), quote=True),
         inputmode=inputmode,
         maxlength=maxlength,
     )
 
 
-def _geography_options(
+def render_geography_options(
     choices: list[GeographyOption], selected: str, empty_label: str
 ) -> str:
     option = template("user_management/option.html")
@@ -123,18 +123,18 @@ def _geography_options(
     return "".join(html)
 
 
-def _select_field(request: SearchRequest, name: str, options: str) -> str:
+def render_select_field(request: SearchRequest, name: str, options: str) -> str:
     return template("voter_search/select_field.html").substitute(
-        _field_state(request, name), options=options
+        search_field_state(request, name), options=options
     )
 
 
-def _status_selected(request: SearchRequest) -> str:
+def selected_status(request: SearchRequest) -> str:
     raw = request.values.get("status", "")
     return normalize_account_status(raw) or raw
 
 
-def _sort_headers(params: dict[str, str], result: VoterPage) -> str:
+def render_sort_headers(params: dict[str, str], result: VoterPage) -> str:
     header = template("voter_search/sort_header.html")
     cells = []
     for key, label in COLUMNS.items():
@@ -159,7 +159,7 @@ def _sort_headers(params: dict[str, str], result: VoterPage) -> str:
     return "".join(cells)
 
 
-def _rows(params: dict[str, str], result: VoterPage) -> str:
+def render_result_rows(params: dict[str, str], result: VoterPage) -> str:
     row = template("voter_search/row.html")
     return "".join(
         row.substitute(
@@ -183,18 +183,18 @@ def _rows(params: dict[str, str], result: VoterPage) -> str:
     )
 
 
-def _results_table(params: dict[str, str], result: VoterPage) -> str:
+def render_results_table(params: dict[str, str], result: VoterPage) -> str:
     if not result.total:
         return template("voter_search/empty.html").template
     return template("voter_search/results.html").substitute(
         sort_label=escape(COLUMNS[result.sort]),
         direction_label="ascending" if result.direction == "asc" else "descending",
-        headers=_sort_headers(params, result),
-        rows=_rows(params, result),
+        headers=render_sort_headers(params, result),
+        rows=render_result_rows(params, result),
     )
 
 
-def _pagination(params: dict[str, str], result: VoterPage) -> str:
+def render_pagination(params: dict[str, str], result: VoterPage) -> str:
     if result.pages <= 1:
         return ""
 
@@ -230,7 +230,7 @@ class VoterSearchView:
     retry_url: str = ""
     title: str = "Voter search"
 
-    def _unit_name(self, key: str, value: str) -> str:
+    def unit_name(self, key: str, value: str) -> str:
         choices = {
             "state_id": self.options.states,
             "county_id": self.options.counties,
@@ -246,7 +246,7 @@ class VoterSearchView:
                 )
         return value
 
-    def _active_filters(self) -> str:
+    def render_active_filters(self) -> str:
         """One removable chip per applied criterion (UC04-FR10)."""
         if not self.request.is_valid:
             return ""
@@ -257,7 +257,7 @@ class VoterSearchView:
         chips = []
         for key, value in params.items():
             remaining = {k: v for k, v in params.items() if k != key}
-            label = f"{_FILTER_LABELS[key]}: {self._unit_name(key, value)}"
+            label = f"{_FILTER_LABELS[key]}: {self.unit_name(key, value)}"
             chips.append(
                 chip.substitute(
                     label=escape(label),
@@ -272,7 +272,7 @@ class VoterSearchView:
             )
         return template("voter_search/filters.html").substitute(chips="".join(chips))
 
-    def _error_summary(self) -> str:
+    def render_error_summary(self) -> str:
         if not self.request.errors:
             return ""
         item = template("voter_search/error_item.html")
@@ -292,7 +292,7 @@ class VoterSearchView:
             items="".join(items)
         )
 
-    def _hidden_sort(self) -> str:
+    def render_hidden_sort(self) -> str:
         hidden = template("voter_search/hidden.html")
         values = []
         if self.request.sort != DEFAULT_SORT:
@@ -305,7 +305,7 @@ class VoterSearchView:
             )
         return "".join(values)
 
-    def _status_message(self) -> str:
+    def status_message(self) -> str:
         if self.message:
             return self.message
         if self.request.errors:
@@ -324,59 +324,61 @@ class VoterSearchView:
             status=status,
             navigation=account_navigation("voters", self.role),
             title=escape(self.title),
-            error_summary=self._error_summary(),
-            name_field=_text_field(request, "name"),
-            voter_id_field=_text_field(
+            error_summary=self.render_error_summary(),
+            name_field=render_text_field(request, "name"),
+            voter_id_field=render_text_field(
                 request, "voter_id", inputmode="numeric", maxlength=10
             ),
-            status_field=_select_field(
+            status_field=render_select_field(
                 request,
                 "status",
                 select_options(
-                    ALLOWED_STATUSES, _status_selected(request), "Any status"
+                    ALLOWED_STATUSES, selected_status(request), "Any status"
                 ),
             ),
-            min_age_field=_text_field(
+            min_age_field=render_text_field(
                 request, "min_age", inputmode="numeric", maxlength=3
             ),
-            max_age_field=_text_field(
+            max_age_field=render_text_field(
                 request, "max_age", inputmode="numeric", maxlength=3
             ),
-            state_field=_select_field(
+            state_field=render_select_field(
                 request,
                 "state_id",
-                _geography_options(
+                render_geography_options(
                     options.states, values.get("state_id", ""), "Any state"
                 ),
             ),
-            county_field=_select_field(
+            county_field=render_select_field(
                 request,
                 "county_id",
-                _geography_options(
+                render_geography_options(
                     options.counties, values.get("county_id", ""), "Any county"
                 ),
             ),
-            city_field=_select_field(
+            city_field=render_select_field(
                 request,
                 "city_id",
-                _geography_options(
+                render_geography_options(
                     options.cities, values.get("city_id", ""), "Any city"
                 ),
             ),
-            zip_field=_text_field(request, "zip", inputmode="numeric", maxlength=5),
-            precinct_field=_select_field(
+            zip_field=render_text_field(
+                request, "zip", inputmode="numeric", maxlength=5
+            ),
+            precinct_field=render_select_field(
                 request,
                 "precinct_id",
-                _geography_options(
+                render_geography_options(
                     options.precincts, values.get("precinct_id", ""), "Any precinct"
                 ),
             ),
-            hidden_sort=self._hidden_sort(),
-            active_filters=self._active_filters(),
-            message=escape(self._status_message()),
+            hidden_sort=self.render_hidden_sort(),
+            active_filters=self.render_active_filters(),
+            message=escape(self.status_message()),
             retry=navigation_link("retry-search", "Retry", self.retry_url),
-            results=_results_table(params, result) if result is not None else "",
-            pagination=_pagination(params, result) if result is not None else "",
+            results=render_results_table(params, result) if result is not None else "",
+            pagination=render_pagination(params, result) if result is not None else "",
         )
 
 
@@ -415,7 +417,7 @@ class VoterProfileView:
     retry_url: str = ""
     title: str = "Voter profile"
 
-    def _profile(self) -> str:
+    def render_profile_fields(self) -> str:
         if not self.fields:
             return ""
         field_template = template("voter_search/profile_field.html")
@@ -428,7 +430,7 @@ class VoterProfileView:
             )
         )
 
-    def _role_note(self) -> str:
+    def render_role_note(self) -> str:
         if not self.fields or self.role == "Administrator":
             return ""
         return template("voter_search/role_note.html").substitute(
@@ -447,6 +449,6 @@ class VoterProfileView:
             back_url=escape(self.back_url),
             message=escape(self.message),
             retry=navigation_link("retry-profile", "Retry", self.retry_url),
-            profile=self._profile(),
-            role_note=self._role_note(),
+            profile=self.render_profile_fields(),
+            role_note=self.render_role_note(),
         )

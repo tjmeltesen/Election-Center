@@ -5,9 +5,13 @@ write is the append-only search audit record (UC04-NFR05).
 """
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 
-from models.search_audit import criteria_summary, last_search_summary, record_search
+from models.auditing.search_audit import (
+    criteria_summary,
+    last_search_summary,
+    record_search,
+)
 from models.voter_search import (
     GeographyOptions,
     VoterPage,
@@ -24,6 +28,8 @@ __all__ = [
     "ProfileField",
     "VoterPage",
     "VoterSearchCriteria",
+    "format_profile_address",
+    "format_profile_phone",
     "options",
     "profile_for_role",
     "search",
@@ -99,7 +105,8 @@ def options() -> GeographyOptions:
     return geography_options()
 
 
-def _address(profile: VoterProfile) -> str:
+def format_profile_address(profile: VoterProfile) -> str:
+    """Format the address fields for display."""
     zip_code = profile.zip or ""
     if zip_code and profile.zip_plus4:
         zip_code = f"{zip_code}-{profile.zip_plus4}"
@@ -108,26 +115,11 @@ def _address(profile: VoterProfile) -> str:
     return "\n".join(part for part in (profile.street, last_line) if part)
 
 
-def _phone(phone: str | None) -> str:
+def format_profile_phone(phone: str | None) -> str:
+    """Format a stored ten-digit phone number for display."""
     if phone and len(phone) == 10 and phone.isdigit():
         return f"({phone[:3]}) {phone[3:6]}-{phone[6:]}"
     return phone or ""
-
-
-def _value(profile: VoterProfile, key: str, today: date) -> str:
-    match key:
-        case "voter_id":
-            return str(profile.voter_id)
-        case "dob":
-            return profile.dob.isoformat() if profile.dob else ""
-        case "age":
-            return str(age_on(profile.dob, today)) if profile.dob else ""
-        case "address":
-            return _address(profile)
-        case "phone":
-            return _phone(profile.phone)
-        case _:
-            return str(getattr(profile, key) or "")
 
 
 def profile_for_role(
@@ -139,8 +131,24 @@ def profile_for_role(
     profile = get_voter_profile(voter_id)
     if profile is None:
         return None
-    today = today or date.today()
+    today = today or datetime.now(UTC).date()
+
+    def format_field(profile: VoterProfile, key: str, today: date) -> str:
+        match key:
+            case "voter_id":
+                return str(profile.voter_id)
+            case "dob":
+                return profile.dob.isoformat() if profile.dob else ""
+            case "age":
+                return str(age_on(profile.dob, today)) if profile.dob else ""
+            case "address":
+                return format_profile_address(profile)
+            case "phone":
+                return format_profile_phone(profile.phone)
+            case _:
+                return str(getattr(profile, key) or "")
+
     return [
-        ProfileField(_LABELS[key], _value(profile, key, today) or NOT_PROVIDED)
+        ProfileField(_LABELS[key], format_field(profile, key, today) or NOT_PROVIDED)
         for key in allowed
     ]

@@ -1,151 +1,155 @@
-"""Every request to MySQL should go through here.
-
-Please call these methods instead of creating cursors yourself.
-
-    row = DBService.get_row("SELECT ... WHERE username = %s", (username,)) -> returns the first row of the query
-    rows = DBService.get_rows("SELECT ... FROM users") -> returns all the rows returned by the query
-    changed = DBService.execute("UPDATE users SET ... WHERE username = %s", (..., username)) -> returns only the count of modified rows
-
-    with DBService.transaction() as cursor:    #if you would like to use this syntax this is fine. DBService will still clean everything up for you.
-        cursor.execute("UPDATE ...", (...))
-        cursor.execute("INSERT ...", (...))
-
-Always pass values as %s parameters. Never put them into the SQL string yourself.
-Thread safe.
-
-
-DBSERVICE UTILITY
-- get_row(sql: str, params: Params = ()) -> dict[str, Any] | None:
-    Returns the first row of the query.
-- get_rows(sql: str, params: Params = ()) -> list[dict[str, Any]]:
-    Returns all the rows returned by the query.
-- execute(sql: str, params: Params = ()) -> int:
-    Executes the SQL and returns the count of modified rows.
-- transaction() -> Iterator[DictionaryCursor]:
-    Returns a context manager that yields a cursor for the transaction.
-- credential_lock(user_id: int) -> Iterator[None]:
-    Returns a context manager that yields a lock for the credential updates and sending.
-"""
+"""SQLModel sessions shared implicitly by one atomic model workflow."""
 
 import os
 import threading
-
-_CREDENTIAL_LOCK = threading.Lock()
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
-from types import TracebackType
-from typing import Any, Protocol, TypeVar, cast
+from typing import Any
 
-import mysql.connector
-from mysql.connector.abstracts import MySQLConnectionAbstract
 from dotenv import load_dotenv
+from sqlalchemy import Engine, URL
+from sqlalchemy.engine import CursorResult
+from sqlalchemy.exc import MultipleResultsFound, NoResultFound
+from sqlmodel import SQLModel, Session, create_engine
+
 from services.logger import get_logger
 
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
+load_dotenv(ENV_FILE)
+
 logger = get_logger(__name__)
-
-Params = tuple[Any, ...] | list[Any]
-Row = TypeVar("Row")
-
-
-class Cursor(Protocol[Row]):
-    """The cursor operations used here, with the selected result-row shape."""
-
-    @property
-    def rowcount(self) -> int: ...
-
-    @property
-    def lastrowid(self) -> int | None: ...
-
-    def execute(self, operation: str, params: Params = ()) -> None: ...
-
-    def fetchone(self) -> Row | None: ...
-
-    def fetchall(self) -> list[Row]: ...
-
-    def close(self) -> None: ...
-
-    def __enter__(self) -> "Cursor[Row]": ...
-
-    def __exit__(
-        self,
-        exception_type: type[BaseException] | None,
-        exception: BaseException | None,
-        traceback: TracebackType | None,
-    ) -> None: ...
+_SESSION: ContextVar[Session | None] = ContextVar("database_session", default=None)
+# ponytail: process-wide lock; per-account locks if credential throughput matters
+_CREDENTIAL_LOCK = threading.RLock()
+_ENGINE: Engine | None = None
 
 
-DictionaryCursor = Cursor[dict[str, Any]]
-TupleCursor = Cursor[tuple[Any, ...]]
+class _Rows:
+    """Buffered, detached rows with the ScalarResult accessors callers use."""
+
+    __slots__ = ("_rows",)
+
+    def __init__(self, rows: list[Any]) -> None:
+        self._rows = rows
+
+    def all(self) -> list[Any]:
+        return list(self._rows)
+
+    def first(self) -> Any | None:
+        return self._rows[0] if self._rows else None
+
+    def one(self) -> Any:
+        if len(self._rows) == 1:
+            return self._rows[0]
+        if not self._rows:
+            raise NoResultFound("No row was found when one was required")
+        raise MultipleResultsFound("Multiple rows were found when one was required")
+
+    def one_or_none(self) -> Any | None:
+        if len(self._rows) > 1:
+            raise MultipleResultsFound("Multiple rows were found when one was required")
+        return self._rows[0] if self._rows else None
 
 
 class DBService:
-    @staticmethod
-    def _connect() -> MySQLConnectionAbstract:
-        load_dotenv(ENV_FILE)
+    @classmethod
+    def engine(cls) -> Engine:
+        global _ENGINE
+        from models import schema  # register table mappings
 
-        missing = [key for key in ("DB_USER", "DB_SCHEMA") if not os.getenv(key)]
-        if missing:
-            raise RuntimeError(
-                f"Missing {', '.join(missing)}. Check .env or ask for an example if need be."
-            )
-
-        return cast(
-            MySQLConnectionAbstract,
-            mysql.connector.connect(
+        if _ENGINE is not None:
+            return _ENGINE
+        if not os.getenv("DB_USER") or not os.getenv("DB_SCHEMA"):
+            raise RuntimeError("Set DB_USER and DB_SCHEMA in .env")
+        _ENGINE = create_engine(
+            URL.create(
+                "mysql+pymysql",
+                username=os.environ["DB_USER"],
+                password=os.getenv("DB_PASSWORD", ""),
                 host=os.getenv("DB_HOST", "localhost"),
                 port=int(os.getenv("DB_PORT", "3306")),
-                user=os.environ["DB_USER"],
-                password=os.getenv("DB_PASSWORD", ""),
                 database=os.environ["DB_SCHEMA"],
-                autocommit=False,
-                time_zone="+00:00",
+                query={"charset": "utf8mb4"},
             ),
+            pool_pre_ping=True,
+            hide_parameters=True,
+            connect_args={"init_command": "SET time_zone = '+00:00'"},
         )
+        return _ENGINE
+
+    @classmethod
+    def reset_engine(cls) -> None:
+        """Drop the cached engine after tests change DB_SCHEMA."""
+        global _ENGINE
+        if _ENGINE is not None:
+            _ENGINE.dispose()
+            _ENGINE = None
+
+    @classmethod
+    @contextmanager
+    def transaction(cls) -> Iterator[Session]:
+        current = _SESSION.get()
+        if current is not None:
+            try:
+                yield current
+            except Exception:
+                current.info["rollback_only"] = True
+                raise
+            return
+        callbacks: list[Callable[[], None]] = []
+        with Session(cls.engine(), expire_on_commit=False, autoflush=False) as session:
+            token = _SESSION.set(session)
+            session.info["after_commit"] = callbacks
+            try:
+                yield session
+                if session.info.get("rollback_only"):
+                    raise RuntimeError("A nested database operation failed")
+                session.commit()
+            except Exception:
+                session.rollback()
+                logger.error(
+                    "Database operation failed; transaction rolled back", private=True
+                )
+                raise
+            finally:
+                _SESSION.reset(token)
+        for callback in callbacks:
+            callback()
 
     @staticmethod
-    @contextmanager
-    def transaction() -> Iterator[DictionaryCursor]:
-        try:
-            conn = DBService._connect()
-        except Exception:
-            logger.exception("Database connection failed before transaction started")
-            raise
-        try:
-            cursor = cast(DictionaryCursor, conn.cursor(dictionary=True, buffered=True))
-            yield cursor
-            conn.commit()
-        except Exception:
-            logger.exception("Database transaction failed: rolling back")
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+    def in_transaction() -> bool:
+        return _SESSION.get() is not None
+
+    @staticmethod
+    def after_commit(callback: Callable[[], None]) -> None:
+        current = _SESSION.get()
+        if current is None:
+            callback()
+        else:
+            current.info["after_commit"].append(callback)
 
     @staticmethod
     @contextmanager
     def credential_lock(user_id: int) -> Iterator[None]:
-        """Serialize credential updates and sending without extending transactions."""
         if user_id <= 0:
             raise ValueError("An existing account is required")
         with _CREDENTIAL_LOCK:
             yield
 
     @staticmethod
-    def get_row(sql: str, params: Params = ()) -> dict[str, Any] | None:
-        with DBService.transaction() as cursor:
-            cursor.execute(sql, params)
-            return cursor.fetchone()
-
-    @staticmethod
-    def get_rows(sql: str, params: Params = ()) -> list[dict[str, Any]]:
-        with DBService.transaction() as cursor:
-            cursor.execute(sql, params)
-            return cursor.fetchall()
-
-    @staticmethod
-    def execute(sql: str, params: Params = ()) -> int:
-        with DBService.transaction() as cursor:
-            cursor.execute(sql, params)
-            return cursor.rowcount
+    def execute(query: Any) -> Any:
+        """Run a statement or persist a row; returned records are detached."""
+        with DBService.transaction() as session:
+            if isinstance(query, SQLModel):
+                session.add(query)
+                session.flush()
+                session.expunge_all()
+                return query
+            result = session.exec(query)
+            if isinstance(result, CursorResult):
+                return result
+            rows = result.all()
+            session.expunge_all()
+            return _Rows(rows)

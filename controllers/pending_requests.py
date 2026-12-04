@@ -4,7 +4,7 @@ from http import HTTPStatus
 
 from controllers.base.response import Response
 from controllers.pending_request_views import PendingRequestView
-from models.pending_requests import (
+from models.reviews.pending_requests import (
     PendingFilters,
     list_pending_requests,
     validate_filters,

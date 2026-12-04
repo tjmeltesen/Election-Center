@@ -1,40 +1,49 @@
-"""Initialize current-schema databases; only --reset deletes existing project data."""
+"""Initialize or upgrade the project schema, with an optional full reset."""
 
 import argparse
+from collections.abc import Mapping
+import hashlib
 import os
 from pathlib import Path
 import re
-
-import mysql.connector
-from dotenv import load_dotenv
 import sys
 
+from dotenv import dotenv_values, load_dotenv
+from pydantic import ValidationError
+from sqlalchemy import Connection, create_engine, inspect
+from sqlalchemy.exc import SQLAlchemyError
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from models.accountdata import AccountData
+from db.sql import read_sql_file
 from models.dbservice import DBService
-from models.userdata import UserData
+from models.users.account import Account
+from models.users.user import User, UserBase
 from services.logger import get_logger
-from services.security.submissionValidation import (
-    valid_email,
-    valid_name,
-    valid_password,
-)
+from services.security.submissionValidation import valid_name, valid_password
 
 DB_DIR = Path(__file__).resolve().parent
 logger = get_logger(__name__)
 
 
-def read_config() -> dict[str, str]:
-    """Load .env and prefer the optional maintenance database identity."""
-    load_dotenv(DB_DIR.parent / ".env")
+def read_config(*, env_file_only: bool = False) -> dict[str, str]:
+    """Load the same database settings used by the application."""
+    env_file = DB_DIR.parent / ".env"
+    settings: Mapping[str, str | None]
+    if env_file_only:
+        settings = dotenv_values(env_file)
+    else:
+        load_dotenv(env_file)
+        settings = os.environ
     config = {
-        "DB_HOST": os.getenv("DB_HOST") or "localhost",
-        "DB_PORT": os.getenv("DB_PORT") or "3306",
-        "DB_SCHEMA": os.getenv("DB_SCHEMA", ""),
-        "DB_USER": os.getenv("DB_USER", ""),
-        "DB_PASSWORD": os.getenv("DB_PASSWORD", ""),
+        "DB_HOST": settings.get("DB_HOST") or "localhost",
+        "DB_PORT": settings.get("DB_PORT") or "3306",
+        "DB_SCHEMA": settings.get("DB_SCHEMA") or "",
+        "DB_USER": settings.get("DB_USER") or "",
+        "DB_PASSWORD": settings.get("DB_PASSWORD") or "",
     }
-    if not config["DB_USER"] or not re.fullmatch(r"[A-Za-z0-9_]+", config["DB_SCHEMA"]):
+    if not config["DB_USER"] or not re.fullmatch(
+        r"[A-Za-z0-9_]{1,64}", config["DB_SCHEMA"]
+    ):
         raise ValueError(
             "Set DB_USER and a DB_SCHEMA containing letters, digits or underscores."
         )
@@ -43,65 +52,79 @@ def read_config() -> dict[str, str]:
     return config
 
 
-def _read_statements(name: str) -> list[str]:
-    # These project scripts contain no routines or semicolons inside string values.
-    sql = "\n".join(
-        line
-        for line in (DB_DIR / name).read_text(encoding="utf-8-sig").splitlines()
-        if not line.lstrip().startswith("--")
-    )
-    return [statement.strip() for statement in sql.split(";") if statement.strip()]
-
-
-def create_database(config: dict[str, str], *, reset: bool = False) -> None:
-    """Create the database directly, then build tables through DBService."""
-    database = config["DB_SCHEMA"]
-    if not re.fullmatch(r"[A-Za-z0-9_]+", database):
+def create_database(
+    connection: Connection, database: str, *, reset: bool = False
+) -> None:
+    """Execute authoritative project SQL; MySQL DDL is not atomic."""
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,64}", database):
         raise ValueError("Invalid database name.")
-    # Session settings do not carry across DBService.execute connections.
-    statements = (
-        [sql for sql in _read_statements("clear.sql") if sql.startswith("DROP TABLE")]
-        if reset
-        else []
+    statements = read_sql_file(DB_DIR / "schema.sql")
+    reset_statements = read_sql_file(DB_DIR / "clear.sql") if reset else []
+    connection.exec_driver_sql(
+        f"CREATE DATABASE IF NOT EXISTS `{database}` "
+        "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
     )
-    statements.extend(_read_statements("schema.sql"))
-    with mysql.connector.connect(
-        host=config["DB_HOST"],
-        port=int(config["DB_PORT"]),
-        user=config["DB_USER"],
-        password=config["DB_PASSWORD"],
-    ) as connection:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                f"CREATE DATABASE IF NOT EXISTS `{database}` "
-                "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-            )
-        connection.commit()
+    connection.exec_driver_sql(f"USE `{database}`")
+    if reset:
+        try:
+            for statement in reset_statements:
+                connection.exec_driver_sql(statement)
+        finally:
+            try:
+                connection.exec_driver_sql("SET FOREIGN_KEY_CHECKS = 1")
+            except SQLAlchemyError:
+                connection.invalidate()
+                raise
     for statement in statements:
-        DBService.execute(statement)
+        connection.exec_driver_sql(statement)
+    upgrade_schema(connection)
 
 
-def create_audit_triggers() -> None:
-    """Prevent updates and deletions of audit events, preserving existing triggers."""
+def upgrade_schema(connection: Connection) -> None:
+    """Add columns that CREATE TABLE IF NOT EXISTS cannot add to older tables."""
+    columns = {
+        column["name"]
+        for column in inspect(connection).get_columns("election_eligibility")
+    }
+    if "precinct_id" not in columns:
+        connection.exec_driver_sql(
+            "ALTER TABLE election_eligibility "
+            "ADD COLUMN precinct_id INT NULL AFTER zip_at_start, "
+            "ADD INDEX (precinct_id), "
+            "ADD FOREIGN KEY (precinct_id) REFERENCES precinct(precinct_id) "
+            "ON DELETE RESTRICT ON UPDATE CASCADE"
+        )
+
+
+# Append-only tables: audit history and the record of who has voted (UC05).
+APPEND_ONLY_TABLES = {
+    "audit_event": "Audit records are append-only",
+    "election_participation": "Cast votes cannot be withdrawn",
+}
+
+
+def create_audit_triggers(connection: Connection) -> None:
+    """Prevent updates and deletions of append-only rows, keeping existing triggers."""
     existing = {
         row["TRIGGER_NAME"]
-        for row in DBService.get_rows(
+        for row in connection.exec_driver_sql(
             "SELECT TRIGGER_NAME FROM information_schema.TRIGGERS "
-            "WHERE TRIGGER_SCHEMA = DATABASE() AND EVENT_OBJECT_TABLE = 'audit_event'"
-        )
+            "WHERE TRIGGER_SCHEMA = DATABASE()"
+        ).mappings()
     }
-    for operation in ("UPDATE", "DELETE"):
-        name = f"audit_event_no_{operation.lower()}"
-        if name not in existing:
-            DBService.execute(
-                f"CREATE TRIGGER `{name}` BEFORE {operation} ON audit_event "
-                "FOR EACH ROW SIGNAL SQLSTATE '45000' "
-                "SET MESSAGE_TEXT = 'Audit records are append-only'"
-            )
+    for table, message in APPEND_ONLY_TABLES.items():
+        for operation in ("UPDATE", "DELETE"):
+            name = f"{table}_no_{operation.lower()}"
+            if name not in existing:
+                connection.exec_driver_sql(
+                    f"CREATE TRIGGER `{name}` BEFORE {operation} ON {table} "
+                    "FOR EACH ROW SIGNAL SQLSTATE '45000' "
+                    f"SET MESSAGE_TEXT = '{message}'"
+                )
 
 
-def insert_admin_bootstrap() -> None:
-    """Create the initial administrator through the account and user models."""
+def read_bootstrap() -> tuple[str, str, str] | None:
+    """Validate configuration before DDL; return email, password hash, and name."""
     email, password, name = (
         os.getenv(key, "")
         for key in (
@@ -111,23 +134,69 @@ def insert_admin_bootstrap() -> None:
         )
     )
     if not any((email, password, name)):
-        return
-    if UserData.get_by_email(email) is not None:
-        return
+        return None
     if not all((email, password, name)) or not valid_password(password):
         raise ValueError(
             "Supply valid BOOTSTRAP_ADMIN_EMAIL/PASSWORD/NAME settings together."
         )
-    record = UserData(email, UserData.hash_for_storage(password), name)
-    if not valid_email(record.email) or not valid_name(record.name):
+    try:
+        record = UserBase.model_validate(
+            dict(
+                user_id=1,
+                email=email,
+                password_hash=User.hash_for_storage(password),
+                name=name,
+            )
+        )
+    except ValidationError:
+        raise ValueError("Invalid bootstrap administrator configuration.") from None
+    if not valid_name(record.name):
         raise ValueError("Invalid bootstrap administrator configuration.")
-    account = AccountData(
-        user_record=record,
-        role_name="Administrator",
-        account_status="Approved",
+    return record.email, record.password_hash, record.name
+
+
+def initialize(
+    config: dict[str, str],
+    bootstrap: tuple[str, str, str] | None,
+    *,
+    reset: bool = False,
+    insert_only: bool = False,
+) -> None:
+    """Serialize setup through bootstrap while using normal model transactions."""
+    database = config["DB_SCHEMA"]
+    lock_name = (
+        "soft_fund_init:" + hashlib.sha256(database.lower().encode()).hexdigest()[:48]
     )
-    # Initial setup has no administrator session and intentionally creates no audit event.
-    account._insert_creation_records(record, None, None)
+    server = create_engine(
+        DBService.engine().url.set(database=""), hide_parameters=True
+    )
+    try:
+        with server.connect().execution_options(
+            isolation_level="AUTOCOMMIT"
+        ) as connection:
+            acquired = connection.exec_driver_sql(
+                "SELECT GET_LOCK(%s, %s)", (lock_name, 30)
+            ).scalar_one()
+            if acquired != 1:
+                raise RuntimeError("Database initialization lock is unavailable.")
+            try:
+                if not insert_only:
+                    create_database(connection, database, reset=reset)
+                    create_audit_triggers(connection)
+                if bootstrap is not None:
+                    Account.bootstrap(*bootstrap)
+            finally:
+                # An invalidated connection has already lost its session and lock.
+                if not connection.invalidated:
+                    try:
+                        connection.exec_driver_sql(
+                            "SELECT RELEASE_LOCK(%s)", (lock_name,)
+                        )
+                    except SQLAlchemyError:
+                        connection.invalidate()
+                        raise
+    finally:
+        server.dispose()
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -152,13 +221,12 @@ def main(argv: list[str] | None = None) -> int:
             if answer.strip().lower() != "y":
                 return 0
         os.environ.update(config)
-        if not args.insert:
-            create_database(config, reset=args.reset)
-            create_audit_triggers()
-        insert_admin_bootstrap()
-    except (mysql.connector.Error, OSError, ValueError, RuntimeError):
+        bootstrap = read_bootstrap()
+        initialize(config, bootstrap, reset=args.reset, insert_only=args.insert)
+    except (SQLAlchemyError, OSError, ValueError, RuntimeError):
         logger.error(
-            "Database initialization failed. Check configuration and database privileges."
+            "Database initialization failed. Check configuration and database privileges.",
+            private=True,
         )
         return 1
     logger.info("Database initialization complete.")

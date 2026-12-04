@@ -1,6 +1,10 @@
 <tr>
-  <td>$state_id</td>
-  <td>$state_code</td>
   <td>$state_name</td>
-  <td><a href="$edit_url" aria-label="Edit state $state_name">Edit</a></td>
+  <td>$state_code</td>
+  <td>
+    <div class="geography-row-actions">
+      <a href="/geography?level=county&amp;state_id=$state_id" aria-label="View counties for $state_name">View counties</a>
+      <a href="$edit_url" aria-label="Edit state $state_name">Edit</a>
+    </div>
+  </td>
 </tr>

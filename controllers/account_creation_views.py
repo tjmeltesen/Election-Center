@@ -1,14 +1,15 @@
 """Typed account-creation and password-setup page state."""
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from html import escape
 from http import HTTPStatus
 
+from controllers.base.navigation import account_navigation
 from controllers.base.rendering import render_page, template
 from controllers.base.response import Response
-from controllers.base.navigation import account_navigation
-from models.account_creation import AccountCreationInput, AccountCreationResult
+from controllers.base.view_helpers import message_response
 from services.external.messaging.components.base import Carrier
+from services.internal.accountService import AccountCreationResult
 from services.security.submissionValidation import ALLOWED_ROLES
 
 _NOTIFICATION_MESSAGES = {
@@ -36,24 +37,27 @@ def resend_form(user_id: int, csrf_token: str) -> str:
     )
 
 
-def message_response(message: str, status: HTTPStatus) -> Response:
-    return render_page(
-        "common/message.html",
-        status=status,
-        title=escape(status.phrase),
-        heading=escape(status.phrase),
-        message=escape(message),
-    )
-
-
 @dataclass
 class AccountCreationView:
     csrf_token: str
-    account: AccountCreationInput = field(default_factory=AccountCreationInput)
+    account: dict[str, object] = field(default_factory=dict)
     errors: dict[str, str] = field(default_factory=dict)
 
     def render(self, status: HTTPStatus = HTTPStatus.OK) -> Response:
-        values = {name: escape(value) for name, value in asdict(self.account).items()}
+        values = {
+            name: escape(value) if isinstance(value, str) else ""
+            for name in (
+                "name",
+                "email",
+                "phone",
+                "carrier",
+                "dob",
+                "address",
+                "zip_code",
+                "role_name",
+            )
+            for value in [self.account.get(name, "")]
+        }
         errors = {f"{name}_error": escape(self.errors.get(name, "")) for name in values}
         error_template = template("account_creation/error.html")
         error_summary = "".join(
@@ -66,9 +70,9 @@ class AccountCreationView:
             status=status,
             csrf_token=escape(self.csrf_token),
             carrier_options=_selection_options(
-                set(Carrier.__members__), self.account.carrier
+                set(Carrier.__members__), values["carrier"]
             ),
-            role_options=_selection_options(ALLOWED_ROLES, self.account.role_name),
+            role_options=_selection_options(ALLOWED_ROLES, values["role_name"]),
             error_summary=error_summary,
             **values,
             **errors,

@@ -1,16 +1,20 @@
-"""Password recovery uses cookies, bounded code attempts, and model persistence."""
+"""Recovery delivery, cookie binding, bounded attempts, and failure propagation."""
 
-import unittest
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from unittest import mock
+
+from sqlmodel import select
+import pytest
 
 from controllers import recovery
 from models.dbservice import DBService
-from models.recoverydata import RecoveryDBConnector
-from models.userdata import UserData
-from models.accountdata import AccountData
+from models.users.account import Account
+from models.users.recovery import Recovery
+from models.users.user import User
 from services.internal import recoveryService
 from services.security import hashing
+from support.database import reset_test_data
+from support.records import account
 
 EMAIL, PHONE, CODE, TOKEN = (
     "voter@example.com",
@@ -21,163 +25,172 @@ EMAIL, PHONE, CODE, TOKEN = (
 USER_ID = 42
 
 
-class RecoveryBaseTestCase(unittest.TestCase):
-    def setUp(self):
-        for patcher in (
-            mock.patch.object(recoveryService.GmailService, "send_email"),
-            mock.patch.object(recoveryService.PhoneService, "send_sms"),
-        ):
-            patcher.start()
-            self.addCleanup(patcher.stop)
+def test_send_recovery_email():
+    with mock.patch.object(recoveryService.GmailService, "send_email") as send:
+        recoveryService.send_recovery_email(EMAIL, CODE)
+    assert send.call_args.args[0].to == EMAIL
+    assert CODE in send.call_args.args[0].body
 
 
-class TestRecoveryService(RecoveryBaseTestCase):
-    def test_send_recovery_email(self):
-        with mock.patch.object(recoveryService.GmailService, "send_email") as send:
-            recoveryService.send_recovery_email(EMAIL, CODE)
-        self.assertEqual(send.call_args.args[0].to, EMAIL)
-        self.assertIn(CODE, send.call_args.args[0].body)
-
-    def test_send_recovery_sms(self):
-        with mock.patch.object(recoveryService.PhoneService, "send_sms") as send:
-            recoveryService.send_recovery_sms(PHONE, "Verizon", CODE)
-        self.assertEqual(send.call_args.args[0].to, PHONE)
-        self.assertIn(CODE, send.call_args.args[0].body)
+def test_send_recovery_sms():
+    with mock.patch.object(recoveryService.PhoneService, "send_sms") as send:
+        recoveryService.send_recovery_sms(PHONE, "VERIZON", CODE)
+    assert send.call_args.args[0].to == PHONE
+    assert CODE in send.call_args.args[0].body
 
 
-class TestRecoveryController(RecoveryBaseTestCase):
-    def test_start_email_and_phone_recovery_sets_cookie(self):
-        user = AccountData(
-            user_id=USER_ID,
-            user_record=UserData(
-                email=EMAIL,
-                password_hash="",
-                name="Voter",
-                phone=PHONE,
-                carrier="Verizon",
-                user_id=USER_ID,
-            ),
-        )
-        for identifier, lookup, delivery in (
-            (EMAIL, "get_by_email", "send_recovery_email"),
-            (PHONE, "get_by_phone", "send_recovery_sms"),
-        ):
-            with (
-                self.subTest(identifier=identifier),
-                mock.patch.object(AccountData, lookup, return_value=user),
-                mock.patch.object(
-                    RecoveryDBConnector, "create", return_value=TOKEN
-                ) as create,
-                mock.patch.object(recoveryService, delivery) as send,
-            ):
-                response = recovery.submit_recovery(identifier)
-            self.assertEqual(response.location, "/code_confirmation.html")
-            self.assertIn(
-                f"recovery_token={TOKEN}; HttpOnly", response.headers["Set-Cookie"]
-            )
-            self.assertIn("Max-Age=600", response.headers["Set-Cookie"])
-            self.assertEqual(create.call_args.args[0], USER_ID)
-            self.assertEqual(send.call_args.args[0], identifier)
-
-    def test_unknown_user_cannot_start_recovery(self):
-        with mock.patch.object(AccountData, "get_by_email", return_value=None):
-            response = recovery.submit_recovery(EMAIL)
-        self.assertEqual(response.status, 400)
-        self.assertIn(b"Unable to start recovery", response.body)
-
-    def test_invalid_identifier_cannot_start_recovery(self):
-        response = recovery.submit_recovery("not-an-email")
-        self.assertEqual(response.status, 400)
-        self.assertIn(b"Enter a valid email address", response.body)
-
-    def test_invalid_confirmation_stays_on_code_form(self):
-        with mock.patch.object(
-            RecoveryDBConnector, "validate_recovery_code", side_effect=ValueError
-        ):
-            response = recovery.one_time_code_validation(CODE, None)
-        self.assertEqual(response.status, 400)
-        self.assertIn(b"Invalid or expired code", response.body)
-        self.assertIn(b'action="/code-confirmation"', response.body)
+@pytest.mark.parametrize(
+    "identifier, lookup, delivery",
+    [
+        (EMAIL, "get_by_email", "send_recovery_email"),
+        (PHONE, "get_by_phone", "send_recovery_sms"),
+    ],
+)
+def test_start_recovery_sets_cookie_and_persists_only_hash(
+    identifier, lookup, delivery
+):
+    user = User(
+        user_id=USER_ID,
+        email=EMAIL,
+        name="Voter",
+        phone=PHONE,
+        carrier="VERIZON",
+        password_hash="scrypt$test",
+    )
+    account = Account(user_id=USER_ID, role_id=3, account_status="Approved", user=user)
+    expires = datetime.now(timezone.utc) + timedelta(minutes=10)
+    with (
+        mock.patch.object(User, lookup, return_value=user),
+        mock.patch.object(Account, "get_by_id", return_value=account),
+        mock.patch.object(
+            recovery, "generate_token", return_value=(TOKEN, hashing.hash_token(TOKEN))
+        ),
+        mock.patch.object(
+            recovery,
+            "generate_one_time_code",
+            return_value=(CODE, hashing.hash_token(CODE), expires),
+        ),
+        mock.patch.object(Recovery, "create") as create,
+        mock.patch.object(recoveryService, delivery) as send,
+    ):
+        response = recovery.submit_recovery(identifier)
+    assert response.location == "/code_confirmation.html"
+    assert f"recovery_token={TOKEN}; HttpOnly" in response.headers["Set-Cookie"]
+    assert "Max-Age=600" in response.headers["Set-Cookie"]
+    create.assert_called_once_with(
+        user_id=USER_ID,
+        code_hash=hashing.hash_token(CODE),
+        session_token_hash=hashing.hash_token(TOKEN),
+        expires_at=expires.replace(tzinfo=None),
+    )
+    assert send.call_args.args[0] == identifier
 
 
-class TestRecoveryDBConnector(RecoveryBaseTestCase):
-    def setUp(self):
-        super().setUp()
-        patcher = mock.patch.object(DBService, "transaction")
-        self.transaction = patcher.start()
-        self.addCleanup(patcher.stop)
-        self.recovery_record = dict(
-            reset_id=7,
-            user_id=USER_ID,
-            code_hash=hashing.hash_token(CODE),
-            verified_at=None,
-        )
-        account = AccountData(
-            user_id=USER_ID,
-            user_record=UserData(EMAIL, "scrypt$test", user_id=USER_ID),
-        )
-        for patcher in (
-            mock.patch.object(DBService, "credential_lock"),
-            mock.patch.object(DBService, "get_row", return_value=self.recovery_record),
-            mock.patch.object(AccountData, "get_by_id", return_value=account),
-        ):
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        self.cursor = self.transaction.return_value.__enter__.return_value
-        self.cursor.rowcount = 1
+def test_unknown_user_cannot_start_recovery():
+    with mock.patch.object(User, "get_by_email", return_value=None):
+        response = recovery.submit_recovery(EMAIL)
+    assert response.status == 400 and b"Unable to start recovery" in response.body
 
-    def test_wrong_or_malformed_code_commits_attempt_before_raising(self):
-        for code in ("999999", "bad"):
-            with self.subTest(code=code):
-                self.cursor.execute.reset_mock()
-                with self.assertRaises(ValueError):
-                    RecoveryDBConnector.validate_recovery_code(TOKEN, code)
-                self.cursor.execute.assert_called_once()
-                query, params = self.cursor.execute.call_args.args
-                self.assertTrue(query.startswith("UPDATE password_reset"))
-                self.assertEqual(params, (False, 1, 7, 5))
-                self.assertEqual(
-                    self.transaction.return_value.__exit__.call_args.args,
-                    (None, None, None),
-                )
 
-    def test_valid_code_records_verification_without_incrementing_attempts(self):
-        RecoveryDBConnector.validate_recovery_code(TOKEN, CODE)
-        self.assertEqual(self.cursor.execute.call_args.args[1], (True, 0, 7, 5))
-        self.assertEqual(
-            self.transaction.return_value.__exit__.call_args.args,
-            (None, None, None),
-        )
+def test_invalid_identifier_cannot_start_recovery():
+    response = recovery.submit_recovery("not-an-email")
+    assert response.status == 400 and b"Enter a valid email address" in response.body
 
-    def test_missing_cookie_cannot_validate_or_reset(self):
+
+def test_invalid_confirmation_stays_on_code_form():
+    with mock.patch.object(Recovery, "validate_recovery_code", side_effect=ValueError):
+        response = recovery.one_time_code_validation(CODE, None)
+    assert response.status == 400 and b"Invalid or expired code" in response.body
+    assert b'action="/code-confirmation"' in response.body
+
+
+@pytest.fixture
+def recovery_record(test_schema):
+    reset_test_data()
+    with DBService.transaction() as session:
+        owner = account(session, name="Voter", email=EMAIL, password_hash="scrypt$test")
+        user_id = owner.user_id
+    return Recovery.create(
+        user_id=user_id,
+        code_hash=hashing.hash_token(CODE),
+        session_token_hash=hashing.hash_token(TOKEN),
+        expires_at=datetime.now(timezone.utc).replace(tzinfo=None)
+        + timedelta(minutes=10),
+    )
+
+
+@pytest.mark.parametrize("code", ["999999", "bad", CODE])
+def test_code_attempt_is_saved_before_wrong_code_raises(recovery_record, code):
+    if code == CODE:
+        Recovery.validate_recovery_code(TOKEN, code)
+    else:
+        with pytest.raises(ValueError):
+            Recovery.validate_recovery_code(TOKEN, code)
+    saved = DBService.execute(
+        select(Recovery).where(Recovery.reset_id == recovery_record.reset_id)
+    ).one()
+    assert saved.attempts == int(code != CODE)
+    assert (saved.verified_at is not None) == (code == CODE)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"used_at": datetime(2020, 1, 1)},
+        {"expires_at": datetime(2020, 1, 1)},
+        {"attempts": 5},
+    ],
+)
+def test_unusable_recovery_cannot_record_another_attempt(recovery_record, changes):
+    recovery_record.update(**changes)
+    with pytest.raises(ValueError):
+        Recovery.validate_recovery_code(TOKEN, CODE)
+    saved = DBService.execute(
+        select(Recovery).where(Recovery.reset_id == recovery_record.reset_id)
+    ).one()
+    assert saved.verified_at is None
+    assert saved.attempts == changes.get("attempts", 0)
+
+
+def test_missing_cookie_cannot_validate_or_reset():
+    with mock.patch.object(DBService, "execute") as execute:
         for action in (
-            lambda: RecoveryDBConnector.validate_recovery_code(None, CODE),
+            lambda: Recovery.validate_recovery_code(None, CODE),
             lambda: recoveryService.reset_password("password1", "password1", None),
         ):
-            with self.assertRaises(ValueError):
+            with pytest.raises(ValueError):
                 action()
-        self.cursor.execute.assert_not_called()
+    execute.assert_not_called()
 
-    def test_revocation_failure_is_not_swallowed(self):
-        self.recovery_record["verified_at"] = datetime.now()
 
-        def execute(sql, params):
-            if sql.startswith("UPDATE session"):
-                raise RuntimeError("revocation failed")
+def test_credential_replacement_failure_is_not_swallowed():
+    from contextlib import nullcontext
 
-        self.cursor.execute.side_effect = execute
-        with self.assertRaises(RuntimeError):
+    account = Account(
+        user_id=USER_ID,
+        role_id=3,
+        account_status="Approved",
+        user=User(user_id=USER_ID, email=EMAIL, password_hash="scrypt$test"),
+    )
+    with (
+        mock.patch.object(Recovery, "get_by_token", return_value={"user_id": USER_ID}),
+        mock.patch.object(Account, "get_by_id", return_value=account),
+        mock.patch.object(DBService, "transaction", side_effect=nullcontext),
+        mock.patch.object(
+            Account,
+            "replace_credentials",
+            side_effect=RuntimeError("revocation failed"),
+        ),
+    ):
+        with pytest.raises(RuntimeError, match="revocation failed"):
             recoveryService.reset_password("password1", "password1", TOKEN)
-        self.assertIs(
-            self.transaction.return_value.__exit__.call_args.args[0], RuntimeError
-        )
-
-    def test_invalid_password_cannot_change_database(self):
-        for password, confirm in (("short", "short"), ("password1", "password2")):
-            with self.subTest(password=password), self.assertRaises(ValueError):
-                recoveryService.reset_password(password, confirm, TOKEN)
-        self.cursor.execute.assert_not_called()
 
 
-if __name__ == "__main__":
-    unittest.main()
+@pytest.mark.parametrize(
+    "password, confirm", [("short", "short"), ("password1", "password2")]
+)
+def test_invalid_password_cannot_change_database(password, confirm):
+    with mock.patch.object(DBService, "execute") as execute:
+        with pytest.raises(ValueError):
+            recoveryService.reset_password(password, confirm, TOKEN)
+    execute.assert_not_called()

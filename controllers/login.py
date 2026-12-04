@@ -6,8 +6,8 @@ from http import HTTPStatus
 from controllers.base.rendering import render_page, template
 from controllers.base.response import Response
 from controllers.base.navigation import account_navigation
-from models.accountdata import AccountData
-from models.userdata import UserData
+from models.users.account import Account
+from models.users.user import User
 from services.logger import get_logger
 from services.internal import passwordSetupService
 from services.security import hashing
@@ -29,12 +29,13 @@ def _utc_now() -> datetime:
 
 def login(email: str = "", password: str = "") -> Response:
     """Authenticate an account and choose restricted setup or ordinary access."""
-    account = AccountData.get_by_email(email)
-    if account is None or account.user_record is None or account.user_id is None:
+    record = User.get_by_email(email)
+    account = Account.get_by_id(record.user_id) if record else None
+    if account is None or account.user is None or account.user_id is None:
         hashing.verify_password(password, _DUMMY_HASH)
         return credentials_incorrect_view(email)
     authentication_error = _password_authentication_error(
-        account, account.user_record, password, email
+        account, account.user, password, email
     )
     if authentication_error is not None:
         return authentication_error
@@ -44,20 +45,20 @@ def login(email: str = "", password: str = "") -> Response:
         account.clear_failed_logins()
     if account.must_change_password:
         return _password_setup_redirect(
-            account.user_id, account.user_record.password_hash, email
+            account.user_id, account.user.password_hash, email
         )
-    if hashing.needs_rehash(account.user_record.password_hash):
-        account.user_record.set_password(password)
+    if hashing.needs_rehash(account.user.password_hash):
+        account.user.set_password(password)
     return show_voter_homepage_view(
-        account.user_record.name,
+        account.user.name,
         session_service.create_session(account.user_id),
-        user_management=account.role_name == "Administrator",
-        pending_requests=account.role_name in {"Administrator", "Poll Manager"},
+        user_management=account.role.role_name == "Administrator",
+        pending_requests=account.role.role_name in {"Administrator", "Poll Manager"},
     )
 
 
 def _password_authentication_error(
-    account: AccountData, record: UserData, password: str, email: str
+    account: Account, record: User, password: str, email: str
 ) -> Response | None:
     now = _utc_now()
     if account.locked_until is not None:

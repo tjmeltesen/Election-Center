@@ -6,7 +6,7 @@ from controllers.base.navigation import account_navigation
 from controllers.base.rendering import render_page, template
 from controllers.base.response import Response
 from controllers.geography_edit_views import edit_url
-from models.geography import GEOGRAPHY_LEVELS
+from models.geographic import GEOGRAPHY_LEVELS
 
 
 # holds everything the delete page needs

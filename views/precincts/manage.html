@@ -1,0 +1,116 @@
+$head
+  <body>
+    <main class="precincts">
+      $navigation
+      <h1>$name</h1>
+      <p><a href="/precincts">Back to precincts</a> · $city</p>
+      <p role="status">$notice</p>
+      $errors
+      $frozen
+      <section aria-labelledby="summary-heading">
+        <h2 id="summary-heading">Summary</h2>
+        <dl class="summary">
+          <dt>Voters covered</dt><dd>$voters</dd>
+          <dt>ZIP+4 codes</dt><dd>$code_count</dd>
+          <dt>Poll Managers</dt><dd>$manager_count</dd>
+          <dt>Elections</dt><dd>$elections</dd>
+        </dl>
+        <p>
+          <a href="$delete_url">Delete this precinct</a> (only possible when no
+          voters, ballots or elections depend on it).
+        </p>
+      </section>
+
+      <section aria-labelledby="profile-heading">
+        <h2 id="profile-heading">Polling location and election office</h2>
+        <form
+          class="precinct-form"
+          action="/precincts/profile"
+          method="post"
+          data-submit-feedback="Saving..."
+        >
+          $hidden
+          $profile_fields
+          <div class="actions"><button type="submit">Save details</button></div>
+        </form>
+      </section>
+
+      <section aria-labelledby="coverage-heading">
+        <h2 id="coverage-heading">ZIP+4 coverage</h2>
+        <p>
+          Enter one ZIP+4, or a range within one five-digit ZIP. A code can
+          belong to only one precinct.
+        </p>
+        <ul class="item-list">$ranges</ul>
+        <form
+          class="inline-form"
+          action="/precincts/coverage/add"
+          method="post"
+          data-submit-feedback="Saving..."
+        >
+          $hidden
+          $zip_start_field $zip_end_field
+          <div class="actions"><button type="submit">Add coverage</button></div>
+        </form>
+      </section>
+
+      <section aria-labelledby="links-heading">
+        <h2 id="links-heading">Electoral constituencies</h2>
+        <p>At most one constituency per elected body.</p>
+        <ul class="item-list">$links</ul>
+        <form
+          class="inline-form"
+          action="/precincts/constituency/link"
+          method="post"
+          data-submit-feedback="Saving..."
+        >
+          $hidden
+          $body_field
+          <datalist id="elected-bodies">$body_options</datalist>
+          <label for="constituency_id"
+            >Constituency
+            <select
+              id="constituency_id"
+              name="constituency_id"
+              required
+              aria-describedby="constituency_id-error"
+            >
+              <option value="">Select a constituency</option>
+              $constituency_options
+            </select>
+            <span id="constituency_id-error">$constituency_error</span>
+          </label>
+          <div class="actions"><button type="submit">Link constituency</button></div>
+        </form>
+      </section>
+
+      <section aria-labelledby="managers-heading">
+        <h2 id="managers-heading">Poll Managers</h2>
+        <ul class="item-list">$managers</ul>
+        <form
+          class="inline-form"
+          action="/precincts/manager/assign"
+          method="post"
+          data-submit-feedback="Saving..."
+        >
+          $hidden
+          <label for="manager_id"
+            >Poll Manager
+            <select
+              id="manager_id"
+              name="manager_id"
+              required
+              aria-describedby="manager_id-error"
+            >
+              <option value="">Select a Poll Manager</option>
+              $manager_options
+            </select>
+            <span id="manager_id-error">$manager_error</span>
+          </label>
+          <div class="actions"><button type="submit">Assign</button></div>
+        </form>
+      </section>
+      <p><a href="/logout">Sign out</a></p>
+    </main>
+  </body>
+</html>

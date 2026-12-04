@@ -6,14 +6,14 @@
     <title>Pending approval requests</title>
     <link rel="stylesheet" href="/static/css/base.css" />
     <link rel="stylesheet" href="/static/css/user_management.css" />
+    <script type="module" src="/static/js/local_time.js"></script>
   </head>
   <body>
     <main>
       $navigation
       <h1>Pending approval requests</h1>
       <p id="date-help">
-        Submission dates and times use America/Chicago. Enter dates as
-        YYYY-MM-DD; both endpoints are inclusive.
+        Date filters use UTC. Enter dates as YYYY-MM-DD. Both endpoints are inclusive.
       </p>
       <form
         action="/requests/pending"
@@ -99,7 +99,7 @@
               <tr>
                 <th scope="col">Request ID</th>
                 <th scope="col">Applicant name</th>
-                <th scope="col">Submitted (America/Chicago)</th>
+                <th scope="col">Submitted</th>
                 <th scope="col">ZIP</th>
                 <th scope="col">Current account role</th>
               </tr>

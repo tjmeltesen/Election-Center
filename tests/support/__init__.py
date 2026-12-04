@@ -1,1 +1,1 @@
-"""Schema and HTTP helpers shared by the test suite."""
+"""SQLModel fixture records, isolated schemas, and HTTP test helpers."""

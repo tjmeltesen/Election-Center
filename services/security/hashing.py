@@ -61,23 +61,35 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def sign_form_value(session_token: str | None, message: str) -> str:
+    """Sign a purpose-prefixed message with the random session cookie."""
+    key = (session_token or "").strip().encode()
+    if not key:
+        return ""
+    return hmac.new(key, message.encode(), hashlib.sha256).hexdigest()
+
+
+def matches_form_signature(expected: str, submitted: str | None) -> bool:
+    """Compare a submitted form signature in constant time."""
+    return bool(
+        expected
+        and submitted
+        and submitted.isascii()
+        and hmac.compare_digest(expected, submitted)
+    )
+
+
 def generate_csrf_token(session_token: str | None, path: str) -> str:
     """Bind a form token to its authenticated session and submission path."""
-    if not session_token:
-        return ""
-    return hmac.new(
-        session_token.encode(), f"s2-r03:{path}".encode(), hashlib.sha256
-    ).hexdigest()
+    return sign_form_value(session_token, f"s2-r03:{path}")
 
 
-def validate_csrf_token(session_token: str | None, path: str, csrf_token: str) -> bool:
+def validate_csrf_token(
+    session_token: str | None, path: str, csrf_token: str | None
+) -> bool:
+    """Validate the session and submission path of a form token."""
     expected = generate_csrf_token(session_token, path)
-    valid = bool(
-        expected
-        and csrf_token
-        and csrf_token.isascii()
-        and hmac.compare_digest(expected, csrf_token)
-    )
+    valid = matches_form_signature(expected, csrf_token)
     if not valid:
         logger.warning("CSRF validation rejected: path=%s status=403", path)
     return valid

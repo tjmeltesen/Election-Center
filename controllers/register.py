@@ -3,8 +3,14 @@ from http import HTTPStatus
 
 from controllers.base.rendering import template
 from controllers.base.response import Response
-from models.accountdata import AccountData
-from models.userdata import UserData
+from sqlalchemy.exc import IntegrityError
+
+from models.dbservice import DBService
+from models.precincts import assign_voter
+from models.users.account import Account
+from models.users.address import Address
+from models.users.role import Role
+from models.users.user import User
 from services.logger import get_logger
 from services.internal.documentStorage import (
     UploadedDocument,
@@ -58,6 +64,7 @@ def register(
     carrier: str = "",
     dob: str = "",
     zip_code: str = "",
+    zip_plus4: str = "",
     documents: list[UploadedDocument] | None = None,
     **kwargs: object,
 ) -> Response:
@@ -73,6 +80,7 @@ def register(
             dob,
             zip_code,
             documents=documents,
+            zip_plus4=zip_plus4,
         )
     except ValueError as error:
         logger.warning(
@@ -102,13 +110,22 @@ def try_create_user(
     dob: str = "",
     zip_code: str = "",
     documents: list[UploadedDocument] | None = None,
+    zip_plus4: str = "",
     **kwargs: object,
-) -> AccountData | None:
+) -> Account | None:
     normalized_email = normalize_email(email)
     normalized_name = normalize_name(name)
     normalized_phone = normalize_phone(phone)
     street = normalize_street(address)
     postal_code = normalize_zip(zip_code)
+    extension = (zip_plus4 or "").strip() or None
+    if extension is not None and (
+        postal_code is None
+        or not (extension.isascii() and extension.isdecimal())
+        or len(extension) != 4
+    ):
+        logger.warning("Registration fields failed validation: fields=('zip_plus4',)")
+        return None
     if not _valid_registration(
         password,
         confirm_password,
@@ -122,27 +139,41 @@ def try_create_user(
         return None
     staged = stage_documents(documents or [])
     try:
-        account = AccountData.create(
-            email=normalized_email,
-            password_hash=UserData.hash_for_storage(password),
-            name=normalized_name,
-            phone=normalized_phone,
-            carrier=carrier,
-            address=street,
-            dob=dob or None,
-            role_name="Voter",
-            account_status="Pending",
-            zip_code=postal_code,
-            documents=staged,
-        )
+        with DBService.transaction():
+            role = Role.get_by_name("Voter")
+            if role is None:
+                raise RuntimeError("Voter role is not configured")
+            account = Account.create(
+                role_id=role.role_id, account_status="Pending", documents=staged
+            )
+            User.create(
+                user_id=account.user_id,
+                email=normalized_email,
+                password_hash=User.hash_for_storage(password),
+                name=normalized_name,
+                phone=normalized_phone,
+                carrier=carrier,
+                dob=dob or None,
+            )
+            Address.create(
+                user_id=account.user_id,
+                street=street,
+                zip_code=postal_code,
+                zip_plus4=extension,
+            )
+            # UC01-FR06: assign the new Voter to the precinct covering the ZIP+4.
+            if account.user_id is not None:
+                assign_voter(account.user_id, actor_user_id=account.user_id)
+    except IntegrityError as error:
+        remove_documents(staged)
+        # Only duplicate constraints represent an already registered email/phone.
+        if getattr(error.orig, "args", (None,))[0] != 1062:
+            raise
+        logger.warning("Registration rejected: reason=duplicate_account_information")
+        return None
     except Exception:
         remove_documents(staged)
         raise
-    if account is None:
-        logger.warning(
-            "Registration rejected: status=400 reason=duplicate_email_or_phone"
-        )
-        remove_documents(staged)
     return account
 
 

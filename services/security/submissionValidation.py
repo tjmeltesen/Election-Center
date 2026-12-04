@@ -1,11 +1,12 @@
 """Field rules for submitted information. Check them at entry, then store the result."""
 
-from dataclasses import asdict
-from datetime import date
+from collections.abc import Mapping
+from datetime import UTC, date, datetime
 import re
-from typing import Any
+from typing import Annotated, Any
 
-from models.account_creation import AccountCreationInput, AccountCreationValidationError
+from pydantic import BeforeValidator, ValidationError
+
 from services.external.messaging.components.base import Carrier
 
 ALLOWED_ROLES = {"Administrator", "Poll Manager", "Voter"}
@@ -16,8 +17,19 @@ IDENTIFIER_PATTERN = re.compile(
 )
 CODE_PATTERN = re.compile(r"^[0-9]{6}$")
 _ZIP_PATTERN = re.compile(r"[0-9]{5}")
+_TOKEN_HASH_PATTERN = re.compile(r"[0-9a-fA-F]{64}")
 _PHONE_TEXT = re.compile(r"[0-9()+.\s-]+")
 _FIELD_LIMITS = {"name": 255, "email": 255, "address": 255, "carrier": 100}
+_CREATION_FIELDS = (
+    "name",
+    "email",
+    "phone",
+    "carrier",
+    "dob",
+    "address",
+    "zip_code",
+    "role_name",
+)
 
 
 def normalize_email(email: str | None) -> str:
@@ -136,8 +148,9 @@ def valid_account_status(status: str) -> bool:
     return status in ALLOWED_STATUSES
 
 
-def valid_password_hash(password_hash: str) -> bool:
-    return password_hash.startswith("scrypt$")
+def valid_token_hash(token_hash: str) -> bool:
+    """Accept exactly 64 ASCII hexadecimal characters without trimming."""
+    return bool(_TOKEN_HASH_PATTERN.fullmatch(token_hash))
 
 
 def normalize_submission(form: dict[str, Any]) -> dict[str, Any]:
@@ -164,22 +177,36 @@ def normalize_submission(form: dict[str, Any]) -> dict[str, Any]:
     return cleaned
 
 
-def validate_creation(data: AccountCreationInput) -> AccountCreationInput:
-    """Collect field errors and return normalized input only when all fields pass."""
-    normalized = {name: value.strip() for name, value in asdict(data).items()}
-    normalized["name"] = normalize_name(normalized["name"])
-    normalized["email"] = normalize_email(normalized["email"])
+def validate_creation(data: Mapping[str, object]) -> dict[str, str]:
+    """Validate provisioning form fields without importing persistence models.
 
+    Accepts the eight string fields in _CREATION_FIELDS and returns normalized
+    field values. Raises ValueError containing field messages if any field is
+    missing, invalid, or unexpected. Does not expose submitted values in errors.
+
+    The provisioning workflow resolves role_name to a role ID, generates hashes,
+    and divides these values among Account, User, and Address create calls. This
+    function validates form data only; it does not authenticate or write rows.
+    """
     values: dict[str, str] = {}
-    errors: dict[str, str] = {}
-    for field_name, value in normalized.items():
+    errors = {name: "Unexpected field" for name in data if name not in _CREATION_FIELDS}
+    for field_name in _CREATION_FIELDS:
+        value = data.get(field_name, "")
+        if not isinstance(value, str):
+            errors[field_name] = "Enter a text value"
+            continue
+        value = value.strip()
+        if field_name == "name":
+            value = normalize_name(value)
+        elif field_name == "email":
+            value = normalize_email(value)
         try:
             values[field_name] = _validate_provision_field(field_name, value)
         except ValueError as error:
             errors[field_name] = str(error)
     if errors:
-        raise AccountCreationValidationError(errors)
-    return AccountCreationInput(**values)
+        raise ValueError(errors)
+    return values
 
 
 def _validate_provision_field(field_name: str, value: str) -> str:
@@ -207,7 +234,7 @@ def _validate_provision_field(field_name: str, value: str) -> str:
         birthday = parsed_date(value)
         if birthday is None:
             raise ValueError("Enter a valid date of birth")
-        if birthday > date.today():
+        if birthday > datetime.now(UTC).date():
             raise ValueError("Date of birth cannot be in the future")
         return birthday.isoformat()
     elif field_name == "zip_code":
@@ -217,3 +244,28 @@ def _validate_provision_field(field_name: str, value: str) -> str:
         if not valid_role(value):
             raise ValueError("Select exactly one supported role")
     return value
+
+
+def field_errors(error: ValidationError) -> dict[str, str]:
+    """Return field messages without submitted values or validator contexts."""
+    return {
+        (str(detail["loc"][0]) if detail["loc"] else "__root__"): detail[
+            "msg"
+        ].removeprefix("Value error, ")
+        for detail in error.errors(include_input=False, include_context=False)
+    }
+
+
+def normalize_geography_name(value: object) -> object:
+    """Normalize a geographic name before checking the column length."""
+    if not isinstance(value, str):
+        return value
+    name = normalize_name(value)
+    if not valid_name(name):
+        raise ValueError("Name is required")
+    if re.search(r"[\x00-\x1f\x7f]", name):
+        raise ValueError("Name contains characters that are not allowed")
+    return name
+
+
+GeographyName = Annotated[str, BeforeValidator(normalize_geography_name)]
