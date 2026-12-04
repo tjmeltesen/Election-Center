@@ -189,6 +189,7 @@ def seed_demo() -> bool:
                 14,
                 "City Council At Large",
                 ("Robin Ellis", "Sam Reed"),
+                True,
             ),
             (
                 "Demo Iowa City School Board Election",
@@ -197,14 +198,16 @@ def seed_demo() -> bool:
                 17,
                 "School Board",
                 ("Jamie Brooks", "Drew Quinn"),
+                True,
             ),
             (
                 "Demo Iowa City Council Special Election",
-                "Draft",
+                "Scheduled",
                 21,
                 22,
                 "City Council District Seat",
                 ("Jess Monroe", "Frankie Vale"),
+                False,
             ),
             (
                 "Demo Johnson County Supervisor Election",
@@ -213,9 +216,10 @@ def seed_demo() -> bool:
                 -29,
                 "County Supervisor",
                 ("Dana Lake", "Sky Rowan"),
+                True,
             ),
         )
-        for name, status, start, end, office, candidates in elections:
+        for name, status, start, end, office, candidates, publish in elections:
             election = tables.Election(
                 name=name,
                 election_status=status,
@@ -268,7 +272,7 @@ def seed_demo() -> bool:
                 )
             )
             session.flush()
-            if status != "Draft":
+            if publish:
                 ballots = []
                 for precinct in participants:
                     snapshot = build_snapshot(election, precinct, lock=False)
