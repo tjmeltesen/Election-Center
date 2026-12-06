@@ -7,8 +7,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from http import HTTPStatus
-from pathlib import Path
-from string import Template
 from typing import Literal
 
 from sqlalchemy.exc import IntegrityError
@@ -48,12 +46,6 @@ class AccountCreationValidationError(ValueError):
 
 logger = get_logger(__name__)
 _DUPLICATE_KEY = re.compile(r"\bfor key ['`\"]([^'`\"]+)['`\"]", re.IGNORECASE)
-_CREATION_EMAIL_TEMPLATE = (
-    Path(__file__).resolve().parents[2]
-    / "views"
-    / "notifications"
-    / "account_created.txt"
-)
 
 
 def create_account(
@@ -205,20 +197,15 @@ def _send_current_credentials(
 
 
 def _creation_email(email: str, temporary_password: str) -> Email:
-    body = Template(_CREATION_EMAIL_TEMPLATE.read_text(encoding="utf-8")).substitute(
-        email=email, temporary_password=temporary_password
+    body = (
+        f"An Elections Center account has been created for {email}.\n\n"
+        f"Temporary password: {temporary_password}\n\n"
+        "Sign in and choose a new password before using the account. "
+        "If you did not expect this account, contact your election office.\n"
     )
     return Email.build_email(
         to=email, subject="Your account is ready for password setup", body=body
     )
-
-
-_CHANGE_EMAIL_TEMPLATE = (
-    Path(__file__).resolve().parents[2]
-    / "views"
-    / "notifications"
-    / "account_changed.txt"
-)
 
 
 @dataclass(frozen=True)
@@ -245,12 +232,12 @@ class AccountChangeNotice:
                 access += (
                     " You must complete password setup before accessing the system."
                 )
-        body = Template(_CHANGE_EMAIL_TEMPLATE.read_text(encoding="utf-8")).substitute(
-            property_name=self.property_name,
-            previous_value=self.previous_value,
-            new_value=self.new_value,
-            changed_at=self.changed_at.strftime("%Y-%m-%d %H:%M:%S UTC"),
-            access=access,
+        body = (
+            f"Your Elections Center account {self.property_name} has changed.\n"
+            f"Previous value: {self.previous_value}\n"
+            f"New value: {self.new_value}\n"
+            f"Changed at: {self.changed_at:%Y-%m-%d %H:%M:%S} UTC\n\n"
+            f"{access}\n"
         )
         GmailService().send_email(
             Email.build_email(

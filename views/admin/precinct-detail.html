@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Precinct details · Elections Center</title>
+    <link rel="stylesheet" href="/ui/styles.css" />
+
+    <link rel="stylesheet" href="/ui/connected.css" />
+    <script defer src="/ui/app.js"></script>
+    <script defer src="/ui/operations.js"></script>
+    <script defer src="/ui/people.js"></script>
+    <script defer src="/ui/ballots.js"></script>
+    <script defer src="/ui/voter.js"></script>
+    <script id="page-data" type="application/json">
+      <!--PAGE_DATA-->
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <div class="layout">
+      <header class="site-header">
+        <div class="site-container site-header-inner">
+          <a class="brand" href="/"
+            ><span class="brand-mark" aria-hidden="true"></span>Elections
+            Center</a
+          >
+          <div class="site-account-actions" data-public="">
+            <a class="site-login" href="/login_form.html">Log in</a
+            ><a class="button primary" href="/register_form.html"
+              >Create account</a
+            >
+          </div>
+          <details class="account-menu" data-authenticated="" hidden>
+            <summary>
+              <span class="account-name"
+                ><strong data-account-name=""></strong
+                ><small data-account-role=""></small
+              ></span>
+            </summary>
+            <div class="account-links">
+              <a href="/account_settings">My profile</a
+              ><a href="/logout">Sign out</a>
+            </div>
+          </details>
+        </div>
+        <nav
+          class="site-container site-nav account-navigation"
+          aria-label="Elections Center navigation"
+        >
+          <ul class="nav nav-tabs">
+            <li data-public=""><a class="nav-link" href="/">Home</a></li>
+            <li data-roles="Administrator,Poll Manager,Voter" hidden>
+              <a class="nav-link" href="/home">Overview</a>
+            </li>
+            <li data-roles="Administrator,Poll Manager" hidden>
+              <a class="nav-link" href="/elections">Elections</a>
+            </li>
+            <li data-roles="Administrator" hidden>
+              <a class="nav-link" href="/geography">Geography</a>
+            </li>
+            <li data-roles="Administrator" hidden>
+              <a class="nav-link" href="/precincts">Precincts</a>
+            </li>
+            <li data-roles="Administrator,Poll Manager" hidden>
+              <a class="nav-link" href="/ballots">Ballots</a>
+            </li>
+            <li data-roles="Administrator,Poll Manager" hidden>
+              <a class="nav-link" href="/requests/pending">Profile requests</a>
+            </li>
+            <li data-roles="Administrator,Poll Manager" hidden>
+              <a class="nav-link" href="/voters">Voter directory</a>
+            </li>
+            <li data-roles="Administrator" hidden>
+              <a class="nav-link" href="/users">User accounts</a>
+            </li>
+            <li data-roles="Voter" hidden>
+              <a class="nav-link" href="/vote">My ballot</a>
+            </li>
+          </ul>
+        </nav>
+      </header>
+      <main id="main" tabindex="-1">
+        <aside id="page-message" class="notice" role="status" hidden>
+          <div>
+            <strong>Elections Center</strong>
+            <p></p>
+          </div>
+        </aside>
+        <aside
+          id="page-errors"
+          class="notice error"
+          role="alert"
+          tabindex="-1"
+          hidden
+        >
+          <div>
+            <strong>Please check these details</strong>
+            <ul></ul>
+          </div>
+        </aside>
+        <header class="page-heading">
+          <div class="back">
+            <a class="back-link" href="/precincts">← Precincts</a>
+          </div>
+          <div class="heading-line">
+            <div>
+              <h1>Precinct details</h1>
+              <p></p>
+            </div>
+            <a class="button secondary" href="/precincts/new">Edit precinct</a>
+          </div>
+        </header>
+        <div class="dashboard-grid"></div>
+
+        <section class="panel">
+          <header class="panel-head">
+            <div><h2>Polling location</h2></div>
+          </header>
+          <form action="/precincts/profile" method="post">
+            <input name="csrf_token" type="hidden" /><input
+              name="precinct_id"
+              type="hidden"
+            />
+            <div class="form-grid">
+              <label class="field"
+                ><span>Polling location address</span
+                ><input name="polling_location" type="text" required /></label
+              ><label class="field"
+                ><span>Office name</span
+                ><input name="office_name" type="text" required /></label
+              ><label class="field"
+                ><span>Office phone</span
+                ><input name="office_phone" type="tel" required /></label
+              ><label class="field"
+                ><span>Office email</span
+                ><input name="office_email" type="email" required /></label
+              ><label class="field"
+                ><span>Office mailing address</span
+                ><input name="office_mailing_address" type="text" required
+              /></label>
+            </div>
+            <div class="actions">
+              <button class="button primary" type="submit">
+                Save office details</button
+              ><a class="button secondary" href="/precincts">Cancel</a>
+            </div>
+            <p class="form-error" role="alert" tabindex="-1"></p>
+          </form>
+        </section>
+        <section class="panel">
+          <header class="panel-head">
+            <div><h2>Precinct summary</h2></div>
+          </header>
+          <dl class="facts" data-facts="summary"></dl>
+        </section>
+        <aside class="notice" data-frozen="" hidden>
+          Coverage and constituency links are locked while an election is in
+          progress.
+        </aside>
+        <section class="panel">
+          <header class="panel-head">
+            <div><h2>ZIP+4 coverage</h2></div>
+          </header>
+          <div
+            class="table-wrap"
+            role="region"
+            tabindex="0"
+            aria-label="Records"
+          >
+            <table data-table="coverage">
+              <thead>
+                <tr></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <p data-empty="coverage" hidden>No records to show.</p>
+          </div>
+          <form action="/precincts/coverage/add" method="post" data-unfrozen="">
+            <input name="csrf_token" type="hidden" /><input
+              name="precinct_id"
+              type="hidden"
+            />
+            <div class="form-grid">
+              <label class="field"
+                ><span>ZIP+4 start</span
+                ><input name="zip_start" type="text" required /></label
+              ><label class="field"
+                ><span>Range end (optional)</span
+                ><input name="zip_end" type="text"
+              /></label>
+            </div>
+            <div class="actions">
+              <button class="button primary" type="submit">Add coverage</button
+              ><a class="button secondary" href="/precincts">Cancel</a>
+            </div>
+            <p class="form-error" role="alert" tabindex="-1"></p>
+          </form>
+        </section>
+        <section class="panel">
+          <header class="panel-head">
+            <div><h2>Electoral constituencies</h2></div>
+          </header>
+          <div
+            class="table-wrap"
+            role="region"
+            tabindex="0"
+            aria-label="Records"
+          >
+            <table data-table="links">
+              <thead>
+                <tr></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <p data-empty="links" hidden>No records to show.</p>
+          </div>
+          <form
+            action="/precincts/constituency/link"
+            method="post"
+            data-unfrozen=""
+          >
+            <input name="csrf_token" type="hidden" /><input
+              name="precinct_id"
+              type="hidden"
+            />
+            <div class="form-grid">
+              <label class="field"
+                ><span>Elected body</span
+                ><input name="elected_body" type="text" required /></label
+              ><label class="field"
+                ><span>Constituency</span
+                ><select name="constituency_id">
+                  <option value="">Select an option</option>
+                </select></label
+              >
+            </div>
+            <div class="actions">
+              <button class="button primary" type="submit">
+                Link constituency</button
+              ><a class="button secondary" href="/precincts">Cancel</a>
+            </div>
+            <p class="form-error" role="alert" tabindex="-1"></p>
+          </form>
+        </section>
+        <section class="panel">
+          <header class="panel-head">
+            <div><h2>Poll manager assignment</h2></div>
+          </header>
+          <div
+            class="table-wrap"
+            role="region"
+            tabindex="0"
+            aria-label="Records"
+          >
+            <table data-table="managers">
+              <thead>
+                <tr></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <p data-empty="managers" hidden>No records to show.</p>
+          </div>
+          <form action="/precincts/manager/assign" method="post">
+            <input name="csrf_token" type="hidden" /><input
+              name="precinct_id"
+              type="hidden"
+            /><label class="field"
+              ><span>Poll manager</span
+              ><select name="manager_id">
+                <option value="">Select an option</option>
+              </select></label
+            >
+            <div class="actions">
+              <button class="button primary" type="submit">
+                Assign manager</button
+              ><a class="button secondary" href="/precincts">Cancel</a>
+            </div>
+            <p class="form-error" role="alert" tabindex="-1"></p>
+          </form>
+        </section>
+      </main>
+      <footer class="site-container preview-footer">
+        <a class="brand" href="/">Elections Center</a>
+        <nav class="quick-links" aria-label="Quick links">
+          <h2>Quick links</h2>
+          <a href="/voting-guide">Voting guide</a><a href="/help">Help</a>
+        </nav>
+      </footer>
+    </div>
+    <template id="fact-template"
+      ><div>
+        <dt></dt>
+        <dd></dd></div></template
+    ><template id="remove-form-template"
+      ><form method="post" class="inline-form">
+        <input type="hidden" name="csrf_token" /><input
+          type="hidden"
+          name="precinct_id"
+        /><button class="button quiet" type="submit">Remove</button>
+      </form></template
+    ><noscript
+      >JavaScript is required to load election data and submit election
+      workflows.</noscript
+    >
+  </body>
+</html>

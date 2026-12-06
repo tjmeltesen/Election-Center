@@ -452,13 +452,18 @@ def test_manage_page_shows_summary_and_escapes_names(world: World) -> None:
     assign_manager(1, world.manager.user_id, actor_user_id=world.admin.user_id)
     status, body = get("/precincts/manage?precinct_id=1", world.admin)
     assert status == HTTPStatus.OK
-    assert "&lt;b&gt;North&lt;/b&gt;" in body and "<b>North</b>" not in body
-    assert "<dt>Voters covered</dt><dd>1</dd>" in body
-    assert "52242-0001 to 0010" in body
+    from support.http import page_data
+
+    assert "<b>North</b>" not in body
+    detail = page_data(body)["detail"]
+    assert detail["precinct"]["precinct_name"] == "<b>North</b>"
+    assert detail["voters"] == 1
+    assert detail["coverage"] == [
+        {"zip_code": "52242", "first": "0001", "last": "0010"}
+    ]
     status, body = get("/precincts", world.admin)
     assert status == HTTPStatus.OK
-    assert "Voters without a covering precinct" in body
-    assert "<strong>1</strong>" in body  # the neighbour is unassigned
+    assert page_data(body)["unassigned"] == 1  # the neighbour is unassigned
 
 
 def test_full_admin_flow_over_http_redirects_with_notices(world: World) -> None:

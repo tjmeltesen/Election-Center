@@ -1,4 +1,5 @@
 from http import HTTPStatus
+import json
 from unittest import mock
 import unittest
 
@@ -8,9 +9,9 @@ from controllers.base.rendering import not_found_controller
 
 class TestNotFoundAnd404(unittest.TestCase):
     def test_not_found_controller_renders_404_page(self):
-        body = not_found_controller()
-        self.assertIn(b"404", body)
-        self.assertIn(b"Page Not Found", body)
+        response = not_found_controller()
+        self.assertEqual(response.status, HTTPStatus.NOT_FOUND)
+        self.assertEqual(json.loads(response.body)["data"]["title"], "404 Not Found")
 
     def test_handler_send_controller_response_sends_status_and_location(self):
         from handler import ElectionServerHandler

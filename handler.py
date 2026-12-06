@@ -21,6 +21,9 @@ from controllers.base.rendering import (
     page_response,
     not_found_controller,
     root_controller,
+    page_document,
+    help_controller,
+    voting_guide_controller,
 )
 from controllers.ballots import (
     ballot_activate,
@@ -90,6 +93,7 @@ from controllers.voter_search import SEARCH_QUERY, voter_profile, voter_search
 from controllers.pending_requests import pending_requests
 from controllers.profile_review import review_request, review_document, submit_decision
 from controllers.account_update import account_settings_form, update_account_submission
+from models.geographic import GEOGRAPHY_ROLES
 from services.logger import get_logger
 from services.security.rbac import check_permission
 from services.security.submissionValidation import ALLOWED_ROLES, normalize_submission
@@ -115,6 +119,8 @@ UI_ASSETS = {
 }
 
 GET_ROUTES: dict[str, Callable[..., Response | bytes]] = {
+    "/help": help_controller,
+    "/voting-guide": voting_guide_controller,
     "/home": home,
     "/": root_controller,
     "/recovery.html": recovery_controller,
@@ -202,6 +208,8 @@ POST_ROUTES: dict[str, Callable[..., Response]] = {
 
 # Every route must declare public, password-setup, or role-restricted access.
 PUBLIC_ROUTES = {
+    "/help",
+    "/voting-guide",
     "/",
     "/recovery.html",
     "/login_form.html",
@@ -237,10 +245,10 @@ ROUTE_PERMISSIONS: dict[str, set[str]] = {
     "/ballots/preview/data": {"Administrator", "Poll Manager"},
     "/ballots/generate": {"Administrator"},
     "/ballots/activate": {"Administrator", "Poll Manager"},
-    "/geography": {"Administrator", "Poll Manager"},
-    "/geography/new": {"Administrator", "Poll Manager"},
-    "/geography/edit": {"Administrator", "Poll Manager"},
-    "/geography/delete": {"Administrator", "Poll Manager"},
+    "/geography": GEOGRAPHY_ROLES,
+    "/geography/new": GEOGRAPHY_ROLES,
+    "/geography/edit": GEOGRAPHY_ROLES,
+    "/geography/delete": GEOGRAPHY_ROLES,
     "/elections": {"Administrator", "Poll Manager"},
     "/elections/new": {"Administrator"},
     "/elections/edit": {"Administrator"},
@@ -722,16 +730,7 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
             if "screen" in payload and "application/json" not in self.headers.get(
                 "Accept", ""
             ):
-                # The JSON script cannot terminate its element, even with hostile text.
-                data = (
-                    json.dumps(payload).replace("<", "\\u003c").replace("&", "\\u0026")
-                )
-                body = (
-                    (VIEWS_PAGES / "index.html")
-                    .read_text(encoding="utf-8")
-                    .replace("<!--PAGE_DATA-->", data)
-                    .encode("utf-8")
-                )
+                body = page_document(payload, self.path)
                 response_headers["content-type"] = "text/html; charset=utf-8"
 
         # Header names are case-insensitive; derive framing from the actual body.

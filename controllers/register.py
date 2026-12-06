@@ -1,7 +1,7 @@
 from html import escape
 from http import HTTPStatus
 
-from controllers.base.rendering import template
+from controllers.base.rendering import page_response
 from controllers.base.response import Response
 from sqlalchemy.exc import IntegrityError
 
@@ -36,21 +36,10 @@ logger = get_logger(__name__)
 
 
 def register_form(message: str = "", status: HTTPStatus = HTTPStatus.OK) -> Response:
-    """Show the public registration page with the supported phone carriers."""
-    option = template("account_creation/option.html")
-    carrier_options = "".join(
-        option.substitute(
-            value=escape(name),
-            label=escape(name.replace("_", " ").title()),
-            selected="",
-        )
-        for name in sorted(Carrier.__members__)
-    )
-    page = template("register_form.html").substitute(
-        carrier_options=carrier_options, message=escape(message)
-    )
-    return Response(
-        status=status, body=page.encode("utf-8"), headers={"Cache-Control": "no-store"}
+    return page_response(
+        "register",
+        {"message": message, "carriers": sorted(Carrier.__members__)},
+        status=status,
     )
 
 

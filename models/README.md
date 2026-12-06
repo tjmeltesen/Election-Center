@@ -1,13 +1,12 @@
 # Working with models
 
-
 ## Three pieces for models
 
-| Piece | Purpose | Example | Writes to the database? |
-| --- | --- | --- | --- |
-| Input model | Validate and normalize submitted fields | `CityBase`, `UserBase` | No |
-| Table model | Map one table and hold a row's values | `City(SQLModel, table=True)` | Construction alone does not |
-| Persistence method | Validate inputs and execute database operations | `City.create(...)`, `city.update(...)` | Yes |
+| Piece              | Purpose                                         | Example                                | Writes to the database?     |
+| ------------------ | ----------------------------------------------- | -------------------------------------- | --------------------------- |
+| Input model        | Validate and normalize submitted fields         | `CityBase`, `UserBase`                 | No                          |
+| Table model        | Map one table and hold a row's values           | `City(SQLModel, table=True)`           | Construction alone does not |
+| Persistence method | Validate inputs and execute database operations | `City.create(...)`, `city.update(...)` | Yes                         |
 
 Each concrete table inherits directly from `SQLModel`. There is no shared CRUD
 base and no `create_input` or `update_input` attribute. Methods refer to their
@@ -22,17 +21,17 @@ code, not methods automatically supplied by SQLModel.
 
 ## Folder Structure
 
-| Location | Contents |
-| --- | --- |
-| [users/](users/) | Account, User, Address, Role, Session, and Recovery |
-| [geographic/](geographic/) | State, County, City, Precinct, and Constituency |
-| [elections/](elections/) | Election, participation, eligibility, ballot sources, and ballot records |
-| [auditing/](auditing/) | One mapped Audit class plus geography/search recording functions |
-| [reviews/](reviews/) | ProfileRequest and IdentificationEvidence tables, inputs, and separate read-only display queries |
-| [voter_search.py](voter_search.py) | Joined read queries and search result structures |
-| [dbservice.py](dbservice.py) | Connections, sessions, execution, and transaction ownership |
-| [schema.py](schema.py) | Imports concrete table classes to register their metadata |
-| [../db/schema.sql](../db/schema.sql) | MySQL table definitions and database constraints |
+| Location                             | Contents                                                                                         |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| [users/](users/)                     | Account, User, Address, Role, Session, and Recovery                                              |
+| [geographic/](geographic/)           | State, County, City, Precinct, and Constituency                                                  |
+| [elections/](elections/)             | Election, participation, eligibility, ballot sources, and ballot records                         |
+| [auditing/](auditing/)               | One mapped Audit class plus geography/search recording functions                                 |
+| [reviews/](reviews/)                 | ProfileRequest and IdentificationEvidence tables, inputs, and separate read-only display queries |
+| [voter_search.py](voter_search.py)   | Joined read queries and search result structures                                                 |
+| [dbservice.py](dbservice.py)         | Connections, sessions, execution, and transaction ownership                                      |
+| [schema.py](schema.py)               | Imports concrete table classes to register their metadata                                        |
+| [../db/schema.sql](../db/schema.sql) | MySQL table definitions and database constraints                                                 |
 
 The geographic package also has [dependencies.py](geographic/dependencies.py) for
 reference counts/deletion dispatch and [errors.py](geographic/errors.py) for
@@ -127,11 +126,11 @@ Update methods use `model_dump(exclude_unset=True)` so defaults do not overwrite
 fields that were never supplied. This follows SQLModel's
 [partial-update pattern](https://sqlmodel.tiangolo.com/tutorial/fastapi/update/).
 
-| Input | Meaning |
-| --- | --- |
-| Field omitted | Preserve its stored value |
-| Explicit `None` | Clear it only if that input permits clearing |
-| `""` | Apply that field's validator; it might normalize, clear, or reject it |
+| Input           | Meaning                                                               |
+| --------------- | --------------------------------------------------------------------- |
+| Field omitted   | Preserve its stored value                                             |
+| Explicit `None` | Clear it only if that input permits clearing                          |
+| `""`            | Apply that field's validator; it might normalize, clear, or reject it |
 
 For example, UserBase converts an empty phone to None. Address ZIP inputs
 require five digits when supplied and reject empty text. Do not substitute
@@ -146,21 +145,21 @@ Changing `validate_default` changes that behavior; review omission tests first.
 Most creates accept `**values: object` and return the saved model. The methods
 below have additional rules; their docstrings and input fields define the details.
 
-| Model | Create/update behavior |
-| --- | --- |
-| Account | Own account fields only. Privileged creation and management require a session token. Updates return bool, audit changes, and revoke sessions. Pending creation also opens a review request. |
-| User | Create requires an existing user_id, email, and password_hash. Update accepts personal fields and returns None. Password changes have dedicated methods. |
-| Address | Create requires user_id and street. Update uses the instance's user_id and currently marks a saved address verified. |
-| Role | Has create and lookup methods. It has no update method. |
-| Session | Create accepts user_id, session_token_hash, and expires_at. Update changes expiration/revocation by session_id. revoke accepts exactly one account ID or token hash and returns a row count. |
-| Recovery | Create accepts user_id, code_hash, session_token_hash, and expires_at; returns the stored record, not a raw token. Code verification uses its dedicated conditional-attempt workflow. |
-| Geographic tables | Create/update/remove require actor_user_id and audit in the same transaction. Updates return bool. remove returns the deleted name. |
-| Audit | create returns a new event. update also returns a new event; it appends to history and leaves the original unchanged. |
-| Election | Validates the UTC voting window. Updates merge supplied fields with the locked record. remove rejects retained ballots. |
-| ElectionPrecinct | Uses an election/precinct composite key. update selects by the original pair. update and remove reject changes to a pair with a retained ballot. |
-| ElectionEligibility | Uses an election/account composite key. update corrects zip_at_start without changing that identity. |
-| ProfileRequest | Create opens a Pending request and returns its stored model. Update accepts a first decision plus reviewer ID, or notification metadata. Decision writes lock and recheck request/account state and revoke sessions. Caller authorization, document usability, auditing, and notifications remain workflow responsibilities. |
-| IdentificationEvidence | Create attaches an already-stored document to a request. Update accepts verification metadata only; request ownership and document content are immutable. |
+| Model                  | Create/update behavior                                                                                                                                                                                                                                                                                                       |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Account                | Own account fields only. Privileged creation and management require a session token. Updates return bool, audit changes, and revoke sessions. Pending creation also opens a review request.                                                                                                                                  |
+| User                   | Create requires an existing user_id, email, and password_hash. Update accepts personal fields and returns None. Password changes have dedicated methods.                                                                                                                                                                     |
+| Address                | Create requires user_id and street. Update uses the instance's user_id and currently marks a saved address verified.                                                                                                                                                                                                         |
+| Role                   | Has create and lookup methods. It has no update method.                                                                                                                                                                                                                                                                      |
+| Session                | Create accepts user_id, session_token_hash, and expires_at. Update changes expiration/revocation by session_id. revoke accepts exactly one account ID or token hash and returns a row count.                                                                                                                                 |
+| Recovery               | Create accepts user_id, code_hash, session_token_hash, and expires_at; returns the stored record, not a raw token. Code verification uses its dedicated conditional-attempt workflow.                                                                                                                                        |
+| Geographic tables      | Create/update/remove require actor_user_id and audit in the same transaction. Updates return bool. remove returns the deleted name.                                                                                                                                                                                          |
+| Audit                  | create returns a new event. update also returns a new event; it appends to history and leaves the original unchanged.                                                                                                                                                                                                        |
+| Election               | Validates the UTC voting window. Updates merge supplied fields with the locked record. remove rejects retained ballots.                                                                                                                                                                                                      |
+| ElectionPrecinct       | Uses an election/precinct composite key. update selects by the original pair. update and remove reject changes to a pair with a retained ballot.                                                                                                                                                                             |
+| ElectionEligibility    | Uses an election/account composite key. update corrects zip_at_start without changing that identity.                                                                                                                                                                                                                         |
+| ProfileRequest         | Create opens a Pending request and returns its stored model. Update accepts a first decision plus reviewer ID, or notification metadata. Decision writes lock and recheck request/account state and revoke sessions. Caller authorization, document usability, auditing, and notifications remain workflow responsibilities. |
+| IdentificationEvidence | Create attaches an already-stored document to a request. Update accepts verification metadata only; request ownership and document content are immutable.                                                                                                                                                                    |
 
 ### Precinct ballot source API
 
@@ -170,15 +169,15 @@ and Poll Manager assignments. UC03 consumes these sources for generation and
 manages the retained ballot and its availability records. Call the source API
 from authorized Python workflows and fixtures.
 
-| Operation | Input | Result |
-| --- | --- | --- |
-| `Race.create`, `Race.update` | `election_id` and `name` on create. `race_id` and changed fields on update. | Stored `Race` with a stable ID and election association |
-| `Candidate.create`, `Candidate.update` | `race_id` and `name` on create. `candidate_id` and changed fields on update. | Stored `Candidate` with a stable ID and race association |
-| `RaceApplicability.create`, `RaceApplicability.remove` | `election_id`, `precinct_id`, and `race_id` | A stored link on creation, or `None` on removal |
-| `ManagerAssignment.assign`, `ManagerAssignment.reassign`, `ManagerAssignment.unassign` | `election_id`, `precinct_id`, and `manager_account_id` | The stored election assignment after assign or reassign, or `None` on removal |
-| `Race.list_for_election`, `Candidate.list_for_race` | Positive parent ID | Records ordered by display order and ascending ID |
-| `RaceApplicability.list_for_precinct` | Positive participation IDs | Links ordered by race display order and ascending race ID |
-| `ManagerAssignment.list_for_election` | Positive election ID | Election assignments ordered by manager account ID |
+| Operation                                                                              | Input                                                                        | Result                                                                        |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `Race.create`, `Race.update`                                                           | `election_id` and `name` on create. `race_id` and changed fields on update.  | Stored `Race` with a stable ID and election association                       |
+| `Candidate.create`, `Candidate.update`                                                 | `race_id` and `name` on create. `candidate_id` and changed fields on update. | Stored `Candidate` with a stable ID and race association                      |
+| `RaceApplicability.create`, `RaceApplicability.remove`                                 | `election_id`, `precinct_id`, and `race_id`                                  | A stored link on creation, or `None` on removal                               |
+| `ManagerAssignment.assign`, `ManagerAssignment.reassign`, `ManagerAssignment.unassign` | `election_id`, `precinct_id`, and `manager_account_id`                       | The stored election assignment after assign or reassign, or `None` on removal |
+| `Race.list_for_election`, `Candidate.list_for_race`                                    | Positive parent ID                                                           | Records ordered by display order and ascending ID                             |
+| `RaceApplicability.list_for_precinct`                                                  | Positive participation IDs                                                   | Links ordered by race display order and ascending race ID                     |
+| `ManagerAssignment.list_for_election`                                                  | Positive election ID                                                         | Election assignments ordered by manager account ID                            |
 
 Use `Precinct.create` and `ElectionPrecinct.create` to populate geography and
 participation first. Source methods accept keyword fields and validate positive IDs, trimmed names, and nonnegative display order. Update
@@ -370,6 +369,7 @@ class NoteBase(SQLModel):
     title: str = Field(min_length=1, max_length=255)
     body: str | None = None
 ```
+
 Neither input has table=True. Omit generated primary keys; include required
 foreign keys on create. Keep immutable ownership fields out of update inputs.
 Use field validators and existing security helpers for normalization or domain

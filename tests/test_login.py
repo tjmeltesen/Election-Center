@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import json
 from unittest import mock
 import unittest
 
@@ -27,7 +28,7 @@ def page(response: Response) -> str:
 
 
 def is_home(body: Response) -> bool:
-    return "Welcome," in page(body)
+    return json.loads(page(body))["screen"] == "home"
 
 
 def is_incorrect(body: Response) -> bool:
@@ -150,17 +151,17 @@ class LoginTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             login_controller.login(self.user.user.email, PASSWORD)
 
-    def test_username_is_escaped_in_pages(self):
+    def test_username_is_preserved_as_json_data(self):
         self.mocks["get_by_email"].return_value = None
-        body = page(login_controller.login('<script>"x"</script>', "pw"))
-        self.assertNotIn("<script>", body)
-        self.assertIn("&lt;script&gt;", body)
+        username = '<script>"x"</script>'
+        body = json.loads(page(login_controller.login(username, "pw")))
+        self.assertEqual(body["data"]["email"], username)
 
     def test_login_form_has_no_leftover_placeholders(self):
         body = page(login_controller.login_form_view())
         self.assertNotIn("$message", body)
         self.assertNotIn("$username", body)
-        self.assertIn('action="/login"', body)
+        self.assertEqual(json.loads(body)["screen"], "sign-in")
 
 
 if __name__ == "__main__":
