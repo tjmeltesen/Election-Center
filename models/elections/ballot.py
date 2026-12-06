@@ -63,9 +63,7 @@ class Ballot(SQLModel, table=True):
     activation_start: NaiveDatetime | None = Field(
         default=None, sa_type=DATETIME(fsp=6)
     )
-    activation_end: NaiveDatetime | None = Field(
-        default=None, sa_type=DATETIME(fsp=6)
-    )
+    activation_end: NaiveDatetime | None = Field(default=None, sa_type=DATETIME(fsp=6))
 
     participation: ElectionPrecinct = Relationship()
 
@@ -110,9 +108,7 @@ class Ballot(SQLModel, table=True):
                 )
             )
 
-    def activate(
-        self, activation_start: object, activation_end: object
-    ) -> Self:
+    def activate(self, activation_start: object, activation_end: object) -> Self:
         """UC12: open this precinct ballot for a particular time window."""
         window = BallotBase.model_validate(
             {
@@ -169,7 +165,7 @@ def getRaces(ballot: Ballot) -> list[Race]:
                     col(PrecinctConstituency.precinct_id).is_not(None),
                 ),
             )
-            .options(selectinload(Race.candidates))
+            .options(selectinload(Race.candidates)) # type: ignore[arg-type]
             .order_by(col(Race.display_order), col(Race.race_id))
         ).all()
     )

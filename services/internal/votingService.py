@@ -78,7 +78,9 @@ def _is_open(ballot: Ballot, election: Election, now: datetime) -> bool:
     return ballot.activation_start <= now < ballot.activation_end
 
 
-def _ui_content(election: Election, precinct: Precinct, ballot: Ballot) -> dict[str, Any]:
+def _ui_content(
+    election: Election, precinct: Precinct, ballot: Ballot
+) -> dict[str, Any]:
     return {
         "election_name": election.name,
         "precinct_name": precinct.precinct_name,

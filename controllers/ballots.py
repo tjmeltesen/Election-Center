@@ -160,9 +160,7 @@ def _activation_fields(ballot: Ballot | None) -> dict[str, object]:
             if ballot and ballot.activation_end
             else None
         ),
-        "activated": bool(
-            ballot and ballot.activation_start and ballot.activation_end
-        ),
+        "activated": bool(ballot and ballot.activation_start and ballot.activation_end),
     }
 
 
@@ -208,9 +206,7 @@ def ballot_list_data(
             )
             rows = []
             for election, precinct in pairs:
-                ballot = _optional_ballot(
-                    election.election_id, precinct.precinct_id
-                )
+                ballot = _optional_ballot(election.election_id, precinct.precinct_id)
                 rows.append(
                     {
                         **_pair(election, precinct, location=True),
@@ -237,9 +233,7 @@ def ballot_creation_data(*, session_token: str | None) -> Response:
             return account
         with DBService.transaction():
             guards.role_for(account[0], lock=False)
-            pairs = guards.participating_pairs(
-                manager_id=None, ungenerated_only=True
-            )
+            pairs = guards.participating_pairs(manager_id=None, ungenerated_only=True)
         return ballot_json(
             {
                 "pairs": [
@@ -371,9 +365,7 @@ def ballot_activate(*, session_token: str | None = None, **fields: object) -> Re
                     window.activation_start < election.start_date
                     or window.activation_end > election.end_date
                 ):
-                    raise ValueError(
-                        "Activation must stay inside the election window"
-                    )
+                    raise ValueError("Activation must stay inside the election window")
                 ballot.activate(window.activation_start, window.activation_end)
             else:
                 raise ValueError("Choose activate or deactivate")

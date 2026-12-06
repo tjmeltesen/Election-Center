@@ -16,7 +16,12 @@ from controllers.account_creation import (
 )
 from controllers.election_release import race_release_form, release_race
 from controllers.password_setup import password_setup_form, password_setup_submission
-from controllers.base.rendering import VIEWS_PAGES, page_response, not_found_controller, root_controller
+from controllers.base.rendering import (
+    VIEWS_PAGES,
+    page_response,
+    not_found_controller,
+    root_controller,
+)
 from controllers.ballots import (
     ballot_activate,
     ballot_creation_data,
@@ -97,8 +102,17 @@ STATIC_CONTENT_TYPES: dict[str, str] = {
     ".css": "text/css; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
 }
-UI_ASSETS = {"app.js", "operations.js", "people.js", "ballots.js", "voter.js",
-             "styles.css", "header.css", "landing.css", "connected.css"}
+UI_ASSETS = {
+    "app.js",
+    "operations.js",
+    "people.js",
+    "ballots.js",
+    "voter.js",
+    "styles.css",
+    "header.css",
+    "landing.css",
+    "connected.css",
+}
 
 GET_ROUTES: dict[str, Callable[..., Response | bytes]] = {
     "/home": home,
@@ -456,20 +470,28 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
 
     def send_not_found(self, reason: str = "Resource not found") -> None:
         logger.error("%d: %s", HTTPStatus.NOT_FOUND, reason, exc_info=False)
-        self.send_controller_response(page_response("message", {
-            "title": "404 Not Found", "message": "This page could not be found."
-        }, status=HTTPStatus.NOT_FOUND))
+        self.send_controller_response(
+            page_response(
+                "message",
+                {"title": "404 Not Found", "message": "This page could not be found."},
+                status=HTTPStatus.NOT_FOUND,
+            )
+        )
 
     def _serve_ui_asset(self, path: str) -> None:
         name = path.removeprefix("/ui/")
         if name not in UI_ASSETS:
             self.send_not_found("UI asset not found")
             return
-        self.send_controller_response(Response(
-            body=(VIEWS_PAGES / name).read_bytes(),
-            headers={"Content-Type": STATIC_CONTENT_TYPES[Path(name).suffix],
-                     "Cache-Control": "no-cache"},
-        ))
+        self.send_controller_response(
+            Response(
+                body=(VIEWS_PAGES / name).read_bytes(),
+                headers={
+                    "Content-Type": STATIC_CONTENT_TYPES[Path(name).suffix],
+                    "Cache-Control": "no-cache",
+                },
+            )
+        )
 
     def _serve_static_file(self, path: str) -> None:
         """Serve safe public static files with strict path traversal isolation."""
@@ -552,9 +574,13 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
                     message = "Registration failed. Please try again later."
                 self.send_controller_response(register_form(message, status))
             else:
-                self.send_controller_response(page_response("message", {
-                    "title": status.phrase, "message": message
-                }, status=status))
+                self.send_controller_response(
+                    page_response(
+                        "message",
+                        {"title": status.phrase, "message": message},
+                        status=status,
+                    )
+                )
         except Exception:
             if status != HTTPStatus.SERVICE_UNAVAILABLE:
                 raise
@@ -688,20 +714,29 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
         if isinstance(body, str):
             body = body.encode("utf-8")
 
-        response_headers = {name.lower(): value for name, value in (response.headers or {}).items()}
+        response_headers = {
+            name.lower(): value for name, value in (response.headers or {}).items()
+        }
         if response_headers.get("content-type", "").startswith("application/json"):
             payload = json.loads(body)
-            if "screen" in payload and "application/json" not in self.headers.get("Accept", ""):
+            if "screen" in payload and "application/json" not in self.headers.get(
+                "Accept", ""
+            ):
                 # The JSON script cannot terminate its element, even with hostile text.
-                data = json.dumps(payload).replace("<", "\\u003c").replace("&", "\\u0026")
-                body = (VIEWS_PAGES / "index.html").read_text(encoding="utf-8").replace("<!--PAGE_DATA-->", data).encode("utf-8")
+                data = (
+                    json.dumps(payload).replace("<", "\\u003c").replace("&", "\\u0026")
+                )
+                body = (
+                    (VIEWS_PAGES / "index.html")
+                    .read_text(encoding="utf-8")
+                    .replace("<!--PAGE_DATA-->", data)
+                    .encode("utf-8")
+                )
                 response_headers["content-type"] = "text/html; charset=utf-8"
 
         # Header names are case-insensitive; derive framing from the actual body.
         headers = {"content-type": "text/html; charset=utf-8"}
-        headers.update(
-            response_headers
-        )
+        headers.update(response_headers)
         headers["content-length"] = str(len(body))
         if response.location is not None:
             headers["location"] = response.location

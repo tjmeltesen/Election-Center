@@ -268,7 +268,9 @@ def require_authorized_pair(
     if required_role and role != required_role:
         raise BallotAccessError("Access denied for this account")
     pair = (
-        lock_pair(election_id, precinct_id) if lock else read_pair(election_id, precinct_id)
+        lock_pair(election_id, precinct_id)
+        if lock
+        else read_pair(election_id, precinct_id)
     )
     if role == "Poll Manager":
         check_assignment(actor_user_id, election_id, precinct_id, lock=lock)

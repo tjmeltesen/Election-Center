@@ -22,8 +22,13 @@ from services.security.hashing import generate_csrf_token, validate_csrf_token
 CSRF_SCOPE = "/vote"
 
 
-def _page(screen: str, title: str, status: HTTPStatus = HTTPStatus.OK, **values: Any) -> Response:
-    return page_response(screen, {"role": "Voter", "title": title, **values}, status=status)
+def _page(
+    screen: str, title: str, status: HTTPStatus = HTTPStatus.OK, **values: Any
+) -> Response:
+    return page_response(
+        screen, {"role": "Voter", "title": title, **values}, status=status
+    )
+
 
 def _problem(error: VotingError) -> Response:
     heading = {
@@ -73,7 +78,11 @@ def vote_home(session_token: str | None = None) -> Response:
         user_id = _voter(session_token)
     except VotingError as error:
         return _problem(error)
-    return _page("vote-list", "My ballot", elections=public_data(votingService.voter_elections(user_id)))
+    return _page(
+        "vote-list",
+        "My ballot",
+        elections=public_data(votingService.voter_elections(user_id)),
+    )
 
 
 def vote_ballot(election_id: str = "", session_token: str | None = None) -> Response:

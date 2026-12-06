@@ -176,7 +176,8 @@ class Race(SQLModel, table=True):
         if record is None:
             raise ValueError("Race does not exist")
         return record
-    
+
+
 def getCandidates(race: Race) -> list["Candidate"]:
     """UC13.1 / UC13.2: candidates contesting this race (for ballot + profile)."""
     from models.elections.candidate import Candidate

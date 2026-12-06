@@ -40,4 +40,8 @@ def test_activate_and_deactivate(election):
     assert cleared.activation_end is None
 
     with pytest.raises(ValueError, match="Activation"):
-        Ballot.create(**PAIR, activation_start="2030-01-07 09:00:00", activation_end="2030-01-09 17:00:00")
+        Ballot.create(
+            **PAIR,
+            activation_start="2030-01-07 09:00:00",
+            activation_end="2030-01-09 17:00:00",
+        )
