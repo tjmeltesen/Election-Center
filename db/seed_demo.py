@@ -16,7 +16,6 @@ from db.initdb import read_config
 from models import schema as tables
 from models.dbservice import DBService
 from models.precincts.rules import database_now
-from services.internal.ballotService import build_snapshot
 
 DOMAIN = "example.com"
 DEMO_PASSWORD = "password"
@@ -273,20 +272,15 @@ def seed_demo() -> bool:
             )
             session.flush()
             if publish:
-                ballots = []
-                for precinct in participants:
-                    snapshot = build_snapshot(election, precinct, lock=False)
-                    ballots.append(
-                        tables.Ballot(
-                            election_id=election_id,
-                            precinct_id=precinct.precinct_id,
-                            snapshot=snapshot.model_dump(mode="json"),
-                            activation_start=election.start_date,
-                            activation_end=election.end_date,
-                        )
+                session.add_all(
+                    tables.Ballot(
+                        election_id=election_id,
+                        precinct_id=precinct.precinct_id,
+                        activation_start=election.start_date,
+                        activation_end=election.end_date,
                     )
-                # Snapshot reads detach records from the shared session.
-                session.add_all(ballots)
+                    for precinct in participants
+                )
             if start < 0:
                 session.add(
                     tables.ElectionEligibility(

@@ -693,7 +693,7 @@ def test_opened_elections_and_their_records_cannot_be_deleted() -> None:
 def test_an_election_with_a_retained_ballot_cannot_be_deleted() -> None:
     spring = _election("Spring Primary")
     with DBService.transaction() as session:
-        session.add(Ballot(election_id=spring, precinct_id=1, snapshot={}))
+        session.add(Ballot(election_id=spring, precinct_id=1))
     status, body = _get(f"/elections/delete?kind=elections&record_id={spring}")
     assert b"has retained ballots and can&#x27;t be deleted" in body
     before = _dump()

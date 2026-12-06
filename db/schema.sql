@@ -340,12 +340,9 @@ CREATE TABLE IF NOT EXISTS ballot (
     ballot_id        INT AUTO_INCREMENT PRIMARY KEY,
     election_id      INT         NOT NULL,
     precinct_id      INT         NOT NULL,
-    revision         INT         NOT NULL DEFAULT 1,
-    snapshot         JSON        NOT NULL,
     activation_start DATETIME(6) NULL,
     activation_end   DATETIME(6) NULL,
     UNIQUE (election_id, precinct_id),
-    CHECK (revision > 0),
     CHECK (
         (activation_start IS NULL AND activation_end IS NULL)
         OR (activation_start IS NOT NULL AND activation_end IS NOT NULL

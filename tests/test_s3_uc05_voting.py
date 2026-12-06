@@ -7,12 +7,10 @@ import re
 import pytest
 from sqlalchemy import text
 
-from models import ballot_aggregation as store
 from models.dbservice import DBService
 from models.elections.ballot import Ballot
 from models.elections.candidate import Candidate
 from models.precincts import ZipCoverage, parse_zip_range, snapshot_started
-from services.internal import ballotService
 from support.s3 import UNDERWAY, World, add_election, get, post, world
 
 __all__ = ["world"]
@@ -33,14 +31,11 @@ def publish_ballot(
     opening: str = "2000-01-01 00:00:00",
     cutoff: str = "2098-12-31 00:00:00",
 ) -> None:
-    """Store an approved ballot exactly as UC03 would."""
-    election, precinct = store.read_pair(1, precinct_id)
-    snapshot = ballotService.build_snapshot(election, precinct, lock=False)
+    """Store an activated ballot for the precinct."""
     DBService.execute(
         Ballot(
             election_id=1,
             precinct_id=precinct_id,
-            snapshot=snapshot.model_dump(mode="json"),
             activation_start=datetime.fromisoformat(opening),
             activation_end=datetime.fromisoformat(cutoff),
         )
@@ -73,9 +68,9 @@ def ballot_form(world: World, actor: object = None) -> dict[str, str]:
     """Open the ballot page and return its hidden fields."""
     status, body = get("/vote/ballot?election_id=1", actor or world.voter)  # type: ignore[arg-type]
     assert status == HTTPStatus.OK, body
-    return dict(
-        re.findall(r'name="(csrf_token|election_id|revision)" value="([^"]*)"', body)
-    )
+    from support.http import page_data
+
+    return {key: str(value) for key, value in page_data(body)["hidden"].items()}
 
 
 def cast(
@@ -88,11 +83,14 @@ def cast(
 def test_voter_sees_every_race_and_candidate_on_their_ballot(ballot: World) -> None:
     status, body = get("/vote", ballot.voter)
     assert status == HTTPStatus.OK
-    assert "City Election" in body and "North" in body and "Open ballot" in body
+    assert "City Election" in body and "North" in body and '"state": "Open"' in body
     status, body = get("/vote/ballot?election_id=1", ballot.voter)
     for name in ("Mayor", "Council", "Ada", "Grace", "Kim", "Lee"):
         assert name in body
-    assert body.count('value="abstain"') == 2
+    from support.http import page_data
+
+    assert len(page_data(body)["snapshot"]["races"]) == 2
+    assert page_data(body)["abstain"] == "abstain"
     status, body = get("/vote/ballot?election_id=1", ballot.neighbor)
     assert "Mayor" in body and "Council" not in body
 
@@ -103,8 +101,12 @@ def test_review_then_cast_counts_selections_and_marks_voter(ballot: World) -> No
         "/vote/review", ballot.voter, "/vote", **fields, race_1="2", race_2="abstain"
     )
     assert status == HTTPStatus.OK
-    assert "<dt>Mayor</dt><dd>Grace</dd>" in review
-    assert "<dt>Council</dt><dd>Left blank</dd>" in review
+    from support.http import page_data
+
+    assert page_data(review)["choices"] == [
+        {"race": "Mayor", "choice": "Grace"},
+        {"race": "Council", "choice": "Left blank"},
+    ]
     assert counts() == {ADA: 0, GRACE: 0, KIM: 0, LEE: 0}  # review casts nothing
     status, headers, body = post(
         "/vote/cast", ballot.voter, "/vote", **fields, race_1="2", race_2="abstain"
@@ -113,7 +115,7 @@ def test_review_then_cast_counts_selections_and_marks_voter(ballot: World) -> No
     assert headers["Location"] == "/vote/done" and body == ""
     assert counts() == {ADA: 0, GRACE: 1, KIM: 0, LEE: 0}
     done = get("/vote/done", ballot.voter)[1]
-    assert "Your vote was recorded" in done
+    assert "Vote recorded" in done
     assert "Grace" not in done and "Mayor" not in done  # UC05-FR02
     assert "Voted" in get("/vote", ballot.voter)[1]
 
@@ -209,16 +211,6 @@ def test_closed_or_missing_ballot_rejects_votes(ballot: World) -> None:
     )
 
 
-def test_changed_ballot_revision_is_rejected(ballot: World) -> None:
-    fields = ballot_form(ballot)
-    fields["revision"] = str(int(fields["revision"]) + 1)
-    status, _, body = post(
-        "/vote/cast", ballot.voter, "/vote", **fields, race_1="1", race_2="3"
-    )
-    assert status == HTTPStatus.CONFLICT and "changed" in body
-    assert set(counts().values()) == {0}
-
-
 def test_voters_outside_the_eligibility_snapshot_cannot_vote(ballot: World) -> None:
     # Unassigned when the election started, so never eligible for it.
     with DBService.transaction() as db:
@@ -242,7 +234,6 @@ def test_only_voters_can_vote(ballot: World, who: str) -> None:
         actor,
         "/vote",
         election_id="1",
-        revision="1",
         race_1="1",
         race_2="3",
     )

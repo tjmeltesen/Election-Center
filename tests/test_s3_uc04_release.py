@@ -7,13 +7,11 @@ from services.external.gmail import GmailService
 from sqlalchemy import text
 import re
 
-from models import ballot_aggregation as store
 from models.dbservice import DBService
 from models.elections.ballot import Ballot
 from models.elections.candidate import Candidate
 from models.precincts import ZipCoverage, parse_zip_range, snapshot_started
 from models.users.user import User
-from services.internal import ballotService
 from support.s3 import UNDERWAY, World, add_election, get, post, world
 
 __all__ = ["world"]
@@ -25,14 +23,11 @@ def publish_ballot(
     opening: str = "2000-01-01 00:00:00",
     cutoff: str = "2098-12-31 00:00:00",
 ) -> None:
-    """Store an approved ballot exactly as UC03 would."""
-    election, precinct = store.read_pair(1, precinct_id)
-    snapshot = ballotService.build_snapshot(election, precinct, lock=False)
+    """Store an activated ballot for the precinct."""
     DBService.execute(
         Ballot(
             election_id=1,
             precinct_id=precinct_id,
-            snapshot=snapshot.model_dump(mode="json"),
             activation_start=datetime.fromisoformat(opening),
             activation_end=datetime.fromisoformat(cutoff),
         )

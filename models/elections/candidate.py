@@ -80,7 +80,7 @@ class Candidate(SQLModel, table=True):
     @classmethod
     def create(cls, *, actor_user_id: int, **values: object) -> Self:
         """Create a candidate with its permanent race association."""
-        from models.ballot_aggregation import (
+        from models.elections.guards import (
             lock_source_election,
             require_editable_sources,
         )
@@ -106,7 +106,7 @@ class Candidate(SQLModel, table=True):
     @classmethod
     def update(cls, candidate_id: int, *, actor_user_id: int, **values: object) -> Self:
         """Modify a candidate's name or order and return its stored record."""
-        from models.ballot_aggregation import (
+        from models.elections.guards import (
             lock_source_election,
             require_editable_sources,
         )
@@ -129,7 +129,7 @@ class Candidate(SQLModel, table=True):
     @classmethod
     def remove(cls, candidate_id: int, *, actor_user_id: int) -> str:
         """Delete a candidate, return their name."""
-        from models.ballot_aggregation import (
+        from models.elections.guards import (
             lock_source_election,
             require_editable_sources,
         )
@@ -145,7 +145,7 @@ class Candidate(SQLModel, table=True):
     @classmethod
     def list_for_race(cls, race_id: int) -> list[Self]:
         """Return all candidates in race display order, breaking ties by ID."""
-        from models.ballot_aggregation import positive_id
+        from models.elections.guards import positive_id
 
         return list(
             DBService.execute(
@@ -157,7 +157,7 @@ class Candidate(SQLModel, table=True):
 
     @classmethod
     def _require_by_id(cls, candidate_id: int, *, lock: bool = False) -> Self:
-        from models.ballot_aggregation import positive_id
+        from models.elections.guards import positive_id
 
         query = select(cls).where(col(cls.candidate_id) == positive_id(candidate_id))
         if lock:

@@ -211,7 +211,7 @@ class Election(SQLModel, table=True):
             ValueError: No positive election_id exists, the row is missing, or
                 the submitted changes or resulting voting window are invalid.
         """
-        from models.ballot_aggregation import (
+        from models.elections.guards import (
             database_utc_now,
             lock_election,
             retained_ballot_exists,
@@ -262,7 +262,7 @@ class Election(SQLModel, table=True):
 
     def remove(self) -> None:
         """Delete an election unless retained ballots or other records depend on it."""
-        from models.ballot_aggregation import lock_election, retained_ballot_exists
+        from models.elections.guards import lock_election, retained_ballot_exists
 
         if self.election_id is None or self.election_id <= 0:
             raise ValueError("An existing election is required")

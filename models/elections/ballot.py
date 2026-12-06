@@ -1,39 +1,32 @@
-"""Ballot table mapping, inputs, snapshots, and assembled reads."""
+"""PDF ballot APIs — UC9 create/load/races, UC12 activate/deactivate."""
 
-from datetime import datetime
-from enum import StrEnum
-from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Self
+from __future__ import annotations
 
-from pydantic import (
-    NaiveDatetime,
-    PositiveInt,
-    StringConstraints,
-    field_validator,
-    model_validator,
-)
+from typing import TYPE_CHECKING, ClassVar, Self
+
+from pydantic import NaiveDatetime
+from sqlalchemy import or_
 from sqlalchemy.dialects.mysql import DATETIME
+from sqlalchemy.orm import selectinload
 from sqlmodel import (
-    JSON,
     CheckConstraint,
     Field,
     ForeignKeyConstraint,
     Relationship,
     SQLModel,
     UniqueConstraint,
+    col,
+    select,
 )
+
+from models.dbservice import DBService
+from models.elections.race import Race
 
 if TYPE_CHECKING:
     from models.elections.election_precinct import ElectionPrecinct
 
-Name = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)
-]
-DisplayOrder = Annotated[int, Field(ge=0)]
-
 
 class BallotBase(SQLModel):
-    """Validate supplied ballot fields."""
-
     model_config = {
         "extra": "forbid",
         "revalidate_instances": "always",
@@ -42,14 +35,12 @@ class BallotBase(SQLModel):
 
     election_id: int = Field(default=None, gt=0, le=2_147_483_647)
     precinct_id: int = Field(default=None, gt=0, le=2_147_483_647)
-    revision: int = Field(default=1, gt=0, le=2_147_483_647)
-    snapshot: dict[str, Any] = Field(default=None)
     activation_start: NaiveDatetime | None = None
     activation_end: NaiveDatetime | None = None
 
 
 class Ballot(SQLModel, table=True):
-    """One current ballot per participating election/precinct pair."""
+    """One ballot per participating election/precinct pair (UC9)."""
 
     __tablename__: ClassVar[str] = "ballot"
     __table_args__ = (
@@ -59,7 +50,6 @@ class Ballot(SQLModel, table=True):
             ("election_precinct.election_id", "election_precinct.precinct_id"),
             ondelete="RESTRICT",
         ),
-        CheckConstraint("revision > 0"),
         CheckConstraint(
             "(activation_start IS NULL AND activation_end IS NULL) OR "
             "(activation_start IS NOT NULL AND activation_end IS NOT NULL "
@@ -70,97 +60,116 @@ class Ballot(SQLModel, table=True):
     ballot_id: int = Field(default=None, primary_key=True)
     election_id: int
     precinct_id: int
-    revision: int = Field(default=1, sa_column_kwargs={"server_default": "1"})
-    snapshot: dict[str, Any] = Field(sa_type=JSON)
     activation_start: NaiveDatetime | None = Field(
         default=None, sa_type=DATETIME(fsp=6)
     )
-    activation_end: NaiveDatetime | None = Field(default=None, sa_type=DATETIME(fsp=6))
+    activation_end: NaiveDatetime | None = Field(
+        default=None, sa_type=DATETIME(fsp=6)
+    )
 
-    participation: "ElectionPrecinct" = Relationship()
+    participation: ElectionPrecinct = Relationship()
 
-
-class BallotCandidate(SQLModel):
-    """Candidate data captured in display order."""
-
-    candidate_id: PositiveInt
-    name: Name
-    display_order: DisplayOrder
-
-
-class BallotRace(SQLModel):
-    """Voter-facing race data and its ordered candidates."""
-
-    race_id: PositiveInt
-    name: Name
-    display_order: DisplayOrder
-    candidates: list[BallotCandidate] = Field(min_length=1)
-
-
-class BallotSnapshot(SQLModel):
-    """Canonical voter-facing definition and election schedule inputs."""
-
-    election_id: PositiveInt
-    election_name: Name
-    precinct_id: PositiveInt
-    precinct_name: Name
-    election_start: NaiveDatetime
-    election_end: NaiveDatetime
-    # Keep the UTC marker in the saved snapshot format for existing digests.
-    scheduling_timezone: str
-    races: list[BallotRace] = Field(min_length=1)
-
-
-class BallotApproval(SQLModel):
-    """An explicitly confirmed preview and the proposed UTC interval."""
-
-    model_config = {"extra": "forbid", "hide_input_in_errors": True}
-    expected_revision: int = Field(gt=0)
-    local_start: NaiveDatetime
-    local_end: NaiveDatetime
-    proof: str = Field(min_length=1, max_length=512, repr=False, exclude=True)
-    confirmed: bool
-
-    @field_validator("local_start", "local_end", mode="before")
     @classmethod
-    def parse_local_datetime(cls, value: object) -> datetime:
-        """Parse a UTC wall time from an HTML datetime-local field."""
-        if isinstance(value, datetime):
-            return value
-        if isinstance(value, str) and "T" in value:
-            try:
-                return datetime.fromisoformat(value)
-            except ValueError:
-                pass
-        raise ValueError("Enter a date and time")
+    def create(cls, **values: object) -> Self:
+        """UC9: create Ballot = Election + Precinct (activation is UC12)."""
+        from models.elections.election_precinct import ElectionPrecinct
 
-    @model_validator(mode="after")
-    def validate_interval(self) -> Self:
-        """Require the proposed UTC cutoff to follow opening."""
-        if self.local_end <= self.local_start:
-            raise ValueError("The cutoff must be after the opening time")
-        return self
+        data = BallotBase.model_validate(values)
+        missing = {
+            field: "Field required"
+            for field in ("election_id", "precinct_id")
+            if field not in data.model_fields_set
+        }
+        if missing:
+            raise ValueError(missing)
+        if data.activation_start is not None or data.activation_end is not None:
+            raise ValueError("Activation is set by the precinct manager (UC12)")
+        with DBService.transaction():
+            if (
+                DBService.execute(
+                    select(ElectionPrecinct).where(
+                        col(ElectionPrecinct.election_id) == data.election_id,
+                        col(ElectionPrecinct.precinct_id) == data.precinct_id,
+                    )
+                ).first()
+                is None
+            ):
+                raise ValueError("Precinct does not participate in this election")
+            existing = DBService.execute(
+                select(cls).where(
+                    col(cls.election_id) == data.election_id,
+                    col(cls.precinct_id) == data.precinct_id,
+                )
+            ).first()
+            if existing is not None:
+                raise ValueError("Ballot already exists for this precinct")
+            return DBService.execute(
+                cls(
+                    election_id=data.election_id,
+                    precinct_id=data.precinct_id,
+                )
+            )
+
+    def activate(
+        self, activation_start: object, activation_end: object
+    ) -> Self:
+        """UC12: open this precinct ballot for a particular time window."""
+        window = BallotBase.model_validate(
+            {
+                "election_id": self.election_id,
+                "precinct_id": self.precinct_id,
+                "activation_start": activation_start,
+                "activation_end": activation_end,
+            }
+        )
+        if window.activation_start is None or window.activation_end is None:
+            raise ValueError("Activation requires a start and end time")
+        if window.activation_start >= window.activation_end:
+            raise ValueError("Activation end must be after start")
+        self.activation_start = window.activation_start
+        self.activation_end = window.activation_end
+        return DBService.execute(self)
+
+    def deactivate(self) -> Self:
+        """UC12: clear activation so the ballot is not open for voting."""
+        self.activation_start = None
+        self.activation_end = None
+        return DBService.execute(self)
 
 
-class BallotStatus(StrEnum):
-    DRAFT = "Draft"
-    PENDING = "Pending"
-    ACTIVE = "Active"
-    INACTIVE = "Inactive"
+def getBallot(election_id: int, precinct_id: int) -> Ballot:
+    """UC9: one shared ballot for all voters in this election/precinct."""
+    ballot = DBService.execute(
+        select(Ballot).where(
+            col(Ballot.election_id) == election_id,
+            col(Ballot.precinct_id) == precinct_id,
+        )
+    ).first()
+    if ballot is None:
+        raise ValueError("Ballot not found")
+    return ballot
 
 
-def effective_status(
-    now: datetime,
-    *,
-    election_start: datetime,
-    election_end: datetime,
-    opening: datetime | None,
-    cutoff: datetime | None,
-) -> BallotStatus:
-    if now >= election_end or (cutoff is not None and now >= cutoff):
-        return BallotStatus.INACTIVE
-    if opening is None or cutoff is None:
-        return BallotStatus.DRAFT
-    if now < max(election_start, opening):
-        return BallotStatus.PENDING
-    return BallotStatus.ACTIVE
+def getRaces(ballot: Ballot) -> list[Race]:
+    """UC13.1 / UC13.4: races on this ballot (election-wide or precinct constituency)."""
+    from models.precincts.links import PrecinctConstituency
+
+    return list(
+        DBService.execute(
+            select(Race)
+            .outerjoin(
+                PrecinctConstituency,
+                (col(PrecinctConstituency.constituency_id) == col(Race.constituency_id))
+                & (col(PrecinctConstituency.precinct_id) == ballot.precinct_id),
+            )
+            .where(
+                col(Race.election_id) == ballot.election_id,
+                or_(
+                    col(Race.constituency_id).is_(None),
+                    col(PrecinctConstituency.precinct_id).is_not(None),
+                ),
+            )
+            .options(selectinload(Race.candidates))
+            .order_by(col(Race.display_order), col(Race.race_id))
+        ).all()
+    )

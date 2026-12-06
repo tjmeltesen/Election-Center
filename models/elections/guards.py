@@ -1,20 +1,15 @@
-"""Database access and transaction boundaries for precinct ballots."""
+"""Election locks, source freeze, and ballot pair authorization."""
 
-from collections.abc import Mapping
 from datetime import datetime
 from typing import cast
 
 from sqlalchemy.orm import contains_eager
-from sqlmodel import col, func, select, update
+from sqlmodel import col, func, select
 
 from models.dbservice import DBService
-from models.elections.ballot import Ballot
-from models.elections.candidate import Candidate
 from models.elections.election import Election
 from models.elections.election_precinct import ElectionPrecinct
 from models.elections.manager_assignment import ManagerAssignment
-from models.elections.race import Race
-from models.elections.race_applicability import RaceApplicability
 from models.geographic.city import City
 from models.geographic.county import County
 from models.geographic.precinct import Precinct
@@ -29,6 +24,10 @@ class BallotError(ValueError):
 
 class BallotAccessError(BallotError):
     """The current account cannot perform the requested ballot operation."""
+
+
+class BallotConflictError(BallotError):
+    """The ballot changed or its current lifecycle prevents this operation."""
 
 
 def role_for(actor_user_id: int, *, lock: bool) -> str:
@@ -113,35 +112,6 @@ def read_pair(election_id: int, precinct_id: int) -> tuple[Election, Precinct]:
     return election, precinct
 
 
-def source_rows(
-    election: Election,
-    precinct: Precinct,
-    *,
-    lock: bool,
-) -> list[tuple[Race, Candidate | None]]:
-    """Read applicable contests and candidates in ballot order."""
-    query = (
-        select(Race, Candidate)
-        .join(
-            RaceApplicability,
-            (col(RaceApplicability.election_id) == col(Race.election_id))
-            & (col(RaceApplicability.race_id) == col(Race.race_id)),
-        )
-        .outerjoin(Race.candidates)  # type: ignore[arg-type]
-        .where(
-            col(RaceApplicability.election_id) == election.election_id,
-            col(RaceApplicability.precinct_id) == precinct.precinct_id,
-        )
-        .order_by(
-            col(Race.display_order),
-            col(Race.race_id),
-            col(Candidate.display_order),
-            col(Candidate.candidate_id),
-        )
-    )
-    return DBService.execute(query.with_for_update() if lock else query).all()
-
-
 def participating_pairs(
     *,
     manager_id: int | None,
@@ -150,6 +120,8 @@ def participating_pairs(
     ungenerated_only: bool = False,
 ) -> list[tuple[Election, Precinct]]:
     """Read participation, optionally scoped to an assigned manager."""
+    from models.elections.ballot import Ballot
+
     city = Precinct.city
     county = City.county
     state = County.state
@@ -201,32 +173,6 @@ def participating_pairs(
     return DBService.execute(query).all()
 
 
-def read_ballot(
-    election: Election,
-    precinct: Precinct,
-    *,
-    lock: bool,
-) -> Ballot | None:
-    """Read the retained ballot under the requested locks."""
-    query = select(Ballot).where(
-        col(Ballot.election_id) == election.election_id,
-        col(Ballot.precinct_id) == precinct.precinct_id,
-    )
-    return DBService.execute(query.with_for_update() if lock else query).first()
-
-
-def insert_ballot(ballot: Ballot) -> Ballot:
-    """Insert the retained ballot in the caller's transaction."""
-    return DBService.execute(ballot)
-
-
-def update_ballot(ballot_id: int, changes: Mapping[str, object]) -> None:
-    """Persist changes to the retained ballot."""
-    DBService.execute(
-        update(Ballot).where(col(Ballot.ballot_id) == ballot_id).values(**changes)
-    )
-
-
 def lock_election(election_id: int) -> Election:
     """Lock the election inside the caller's transaction and return its row."""
     election = DBService.execute(
@@ -247,16 +193,14 @@ def database_utc_now() -> datetime:
 def retained_ballot_exists(
     election_id: int, *, precinct_id: int | None = None, race_id: int | None = None
 ) -> bool:
-    """Find a retained ballot under the caller's election lock."""
+    """True if a ballot row exists for this election (optional precinct)."""
+    from models.elections.ballot import Ballot
+
     query = select(Ballot.ballot_id).where(col(Ballot.election_id) == election_id)
     if precinct_id is not None:
         query = query.where(col(Ballot.precinct_id) == precinct_id)
-    if race_id is not None:
-        query = query.join(
-            RaceApplicability,
-            (col(RaceApplicability.election_id) == Ballot.election_id)
-            & (col(RaceApplicability.precinct_id) == Ballot.precinct_id),
-        ).where(col(RaceApplicability.race_id) == race_id)
+    # race_id kept for callers; any election ballot freezes sources after start
+    _ = race_id
     return DBService.execute(query.limit(1).with_for_update()).first() is not None
 
 
@@ -310,3 +254,22 @@ def require_participation(election_id: int, precinct_id: int) -> None:
         is None
     ):
         raise ValueError("Precinct does not participate in this election")
+
+
+def require_authorized_pair(
+    actor_user_id: int,
+    election_id: int,
+    precinct_id: int,
+    *,
+    required_role: str | None = None,
+    lock: bool = True,
+) -> tuple[Election, Precinct]:
+    role = role_for(actor_user_id, lock=lock)
+    if required_role and role != required_role:
+        raise BallotAccessError("Access denied for this account")
+    pair = (
+        lock_pair(election_id, precinct_id) if lock else read_pair(election_id, precinct_id)
+    )
+    if role == "Poll Manager":
+        check_assignment(actor_user_id, election_id, precinct_id, lock=lock)
+    return pair

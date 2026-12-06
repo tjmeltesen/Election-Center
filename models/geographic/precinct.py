@@ -148,7 +148,7 @@ class Precinct(SQLModel, table=True):
         identity, and GeographyValidationError for a missing row or recognized
         database constraint violation.
         """
-        from models.ballot_aggregation import database_utc_now, retained_ballot_exists
+        from models.elections.guards import database_utc_now, retained_ballot_exists
 
         if self.precinct_id is None or self.precinct_id <= 0:
             raise ValueError("An existing precinct is required")
@@ -218,7 +218,7 @@ class Precinct(SQLModel, table=True):
         return True
 
     def _lock_participating_elections(self) -> list[Election]:
-        from models.ballot_aggregation import lock_election
+        from models.elections.guards import lock_election
 
         query = (
             select(ElectionPrecinct.election_id)

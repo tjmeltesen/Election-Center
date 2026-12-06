@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from typing import Any
+import json
 
 from controllers.base.response import Response
 from controllers.account_changes import role_submission, status_submission
@@ -15,18 +16,15 @@ from controllers.account_creation import (
 )
 from controllers.election_release import race_release_form, release_race
 from controllers.password_setup import password_setup_form, password_setup_submission
-from controllers.base.rendering import not_found_controller, root_controller
+from controllers.base.rendering import VIEWS_PAGES, page_response, not_found_controller, root_controller
 from controllers.ballots import (
     ballot_activate,
-    ballot_approval_data,
     ballot_creation_data,
     ballot_generate,
     ballot_json,
     ballot_list_data,
     ballot_page,
     ballot_preview_data,
-    ballot_setup_data,
-    ballot_setup_submit,
 )
 from controllers.geography import geography_dashboard
 from controllers.election import election_dashboard
@@ -99,6 +97,8 @@ STATIC_CONTENT_TYPES: dict[str, str] = {
     ".css": "text/css; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
 }
+UI_ASSETS = {"app.js", "operations.js", "people.js", "ballots.js", "voter.js",
+             "styles.css", "header.css", "landing.css", "connected.css"}
 
 GET_ROUTES: dict[str, Callable[..., Response | bytes]] = {
     "/home": home,
@@ -137,10 +137,6 @@ GET_ROUTES: dict[str, Callable[..., Response | bytes]] = {
     "/ballots/new/data": ballot_creation_data,
     "/ballots/preview": ballot_page,
     "/ballots/preview/data": ballot_preview_data,
-    "/ballots/approve": ballot_page,
-    "/ballots/approve/data": ballot_approval_data,
-    "/ballots/setup": ballot_page,
-    "/ballots/setup/data": ballot_setup_data,
     "/voters": voter_search,
     "/voters/profile": voter_profile,
     "/precincts": precinct_list,
@@ -165,7 +161,6 @@ POST_ROUTES: dict[str, Callable[..., Response]] = {
     "/password-setup": password_setup_submission,
     "/ballots/generate": ballot_generate,
     "/ballots/activate": ballot_activate,
-    "/ballots/setup": ballot_setup_submit,
     "/geography/new": geography_submission,
     "/geography/edit": geography_edit_submission,
     "/geography/delete": geography_delete_submission,
@@ -226,12 +221,8 @@ ROUTE_PERMISSIONS: dict[str, set[str]] = {
     "/ballots/new/data": {"Administrator"},
     "/ballots/preview": {"Administrator", "Poll Manager"},
     "/ballots/preview/data": {"Administrator", "Poll Manager"},
-    "/ballots/approve": {"Administrator", "Poll Manager"},
-    "/ballots/approve/data": {"Administrator", "Poll Manager"},
     "/ballots/generate": {"Administrator"},
     "/ballots/activate": {"Administrator", "Poll Manager"},
-    "/ballots/setup": {"Administrator"},
-    "/ballots/setup/data": {"Administrator"},
     "/geography": {"Administrator", "Poll Manager"},
     "/geography/new": {"Administrator", "Poll Manager"},
     "/geography/edit": {"Administrator", "Poll Manager"},
@@ -307,8 +298,6 @@ CONTROLLER_QUERY: dict[Callable[..., object], tuple[str, ...]] = {
         "precinct_id",
     ),
     ballot_preview_data: ("election_id", "precinct_id"),
-    ballot_approval_data: ("election_id", "precinct_id"),
-    ballot_setup_data: ("election_id", "precinct_id"),
     voter_search: SEARCH_QUERY,
     voter_profile: ("user_id", *SEARCH_QUERY),
     precinct_list: ("notice",),
@@ -360,8 +349,6 @@ _SESSION_CONTEXT = frozenset(
         ballot_preview_data,
         ballot_generate,
         ballot_activate,
-        ballot_setup_data,
-        ballot_setup_submit,
         voter_search,
         voter_profile,
         account_settings_form,
@@ -385,7 +372,6 @@ _SESSION_CONTEXT = frozenset(
     }
 )
 _CONTROLLER_CONTEXT_SPECIAL: dict[Callable[..., object], tuple[str, ...]] = {
-    ballot_approval_data: ("session_token", "ballot_review_proof"),
     logout: ("session_token", "password_setup_token"),
     password_setup_form: ("password_setup_token",),
     password_setup_submission: ("password_setup_token",),
@@ -394,9 +380,8 @@ _CONTROLLER_CONTEXT_SPECIAL: dict[Callable[..., object], tuple[str, ...]] = {
 }
 
 _BALLOT_MUTATIONS = {
-    "/ballots/activate",
     "/ballots/generate",
-    "/ballots/setup",
+    "/ballots/activate",
 }
 
 
@@ -471,20 +456,20 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
 
     def send_not_found(self, reason: str = "Resource not found") -> None:
         logger.error("%d: %s", HTTPStatus.NOT_FOUND, reason, exc_info=False)
-        content_type = "text/html; charset=utf-8"
-        try:
-            body = not_found_controller()
-        except OSError:
-            logger.exception("404 template unavailable")
-            body = b"404 Not Found"
-            content_type = "text/plain; charset=utf-8"
-        self.send_controller_response(
-            Response(
-                status=HTTPStatus.NOT_FOUND,
-                body=body,
-                headers={"Content-Type": content_type},
-            )
-        )
+        self.send_controller_response(page_response("message", {
+            "title": "404 Not Found", "message": "This page could not be found."
+        }, status=HTTPStatus.NOT_FOUND))
+
+    def _serve_ui_asset(self, path: str) -> None:
+        name = path.removeprefix("/ui/")
+        if name not in UI_ASSETS:
+            self.send_not_found("UI asset not found")
+            return
+        self.send_controller_response(Response(
+            body=(VIEWS_PAGES / name).read_bytes(),
+            headers={"Content-Type": STATIC_CONTENT_TYPES[Path(name).suffix],
+                     "Cache-Control": "no-cache"},
+        ))
 
     def _serve_static_file(self, path: str) -> None:
         """Serve safe public static files with strict path traversal isolation."""
@@ -518,6 +503,9 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
         try:
             url = urlsplit(self.path)
             path = url.path
+            if path.startswith("/ui/"):
+                self._serve_ui_asset(path)
+                return
             if path.startswith("/static/"):
                 self._serve_static_file(path)
                 return
@@ -564,9 +552,9 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
                     message = "Registration failed. Please try again later."
                 self.send_controller_response(register_form(message, status))
             else:
-                # send_error writes its own headers; do not send a second response.
-                self._response_started = True
-                self.send_error(status, message)
+                self.send_controller_response(page_response("message", {
+                    "title": status.phrase, "message": message
+                }, status=status))
         except Exception:
             if status != HTTPStatus.SERVICE_UNAVAILABLE:
                 raise
@@ -700,10 +688,19 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
         if isinstance(body, str):
             body = body.encode("utf-8")
 
+        response_headers = {name.lower(): value for name, value in (response.headers or {}).items()}
+        if response_headers.get("content-type", "").startswith("application/json"):
+            payload = json.loads(body)
+            if "screen" in payload and "application/json" not in self.headers.get("Accept", ""):
+                # The JSON script cannot terminate its element, even with hostile text.
+                data = json.dumps(payload).replace("<", "\\u003c").replace("&", "\\u0026")
+                body = (VIEWS_PAGES / "index.html").read_text(encoding="utf-8").replace("<!--PAGE_DATA-->", data).encode("utf-8")
+                response_headers["content-type"] = "text/html; charset=utf-8"
+
         # Header names are case-insensitive; derive framing from the actual body.
         headers = {"content-type": "text/html; charset=utf-8"}
         headers.update(
-            {name.lower(): value for name, value in (response.headers or {}).items()}
+            response_headers
         )
         headers["content-length"] = str(len(body))
         if response.location is not None:
