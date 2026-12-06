@@ -3,9 +3,8 @@ import os
 from datetime import datetime, timezone
 from http import HTTPStatus
 
-from controllers.base.rendering import render_page, template
+from controllers.base.rendering import page_response
 from controllers.base.response import Response
-from controllers.base.navigation import account_navigation
 from models.users.account import Account
 from models.users.user import User
 from services.logger import get_logger
@@ -109,7 +108,7 @@ def logout(
     headers = {
         "Set-Cookie": session_service.cookie_header("session_token", "", 0),
     }
-    response = render_page("login/logout.html", status=HTTPStatus.FOUND)
+    response = page_response("sign-in", status=HTTPStatus.FOUND)
     response.location = "/login_form.html"
     response.headers = {**(response.headers or {}), **headers}
     response.cookies = [session_service.cookie_header("password_setup_token", "", 0)]
@@ -117,7 +116,7 @@ def logout(
 
 
 def login_form_view() -> Response:
-    return Response(status=HTTPStatus.OK, body=_login_page())
+    return page_response("sign-in")
 
 
 def home(session_token: str | None = None) -> Response:
@@ -142,18 +141,12 @@ def show_voter_homepage_view(
     user_management: bool = False,
     pending_requests: bool = False,
 ) -> Response:
-    response = render_page(
-        "login/home.html",
-        navigation=account_navigation(
-            "home",
-            (
-                "Administrator"
-                if user_management
-                else "Poll Manager" if pending_requests else "Voter"
-            ),
-        ),
-        name=html.escape(name),
+    role = (
+        "Administrator"
+        if user_management
+        else "Poll Manager" if pending_requests else "Voter"
     )
+    response = page_response("home", {"name": name, "role": role})
     if token:
         response.headers = {
             **(response.headers or {}),
@@ -164,19 +157,18 @@ def show_voter_homepage_view(
 
 def credentials_incorrect_view(username: str) -> Response:
     logger.warning("Login rejected: reason=credentials_do_not_match")
-    return Response(
-        status=HTTPStatus.OK,
-        body=_login_page("Incorrect username or password.", username),
+    return page_response(
+        "sign-in", {"message": "Incorrect username or password.", "email": username}
     )
 
 
 def account_lockout_view() -> Response:
     logger.warning("Login rejected: reason=failed_attempt_lockout")
-    return Response(
-        status=HTTPStatus.OK,
-        body=_login_page(
-            "This account is locked after too many failed attempts. Please try again later."
-        ),
+    return page_response(
+        "sign-in",
+        {
+            "message": "This account is locked after too many failed attempts. Please try again later."
+        },
     )
 
 
@@ -189,13 +181,4 @@ def account_unapproved_view(status: str) -> Response:
         status,
         "Your account is pending approval. Please wait for an administrator to review your registration.",
     )
-    return Response(status=HTTPStatus.OK, body=_login_page(message))
-
-
-def _login_page(message: str = "", email: str = "") -> bytes:
-    page = template("login_form.html")
-    return page.safe_substitute(
-        message=html.escape(message),
-        email=html.escape(email, quote=True),
-        username=html.escape(email, quote=True),
-    ).encode("utf-8")
+    return page_response("sign-in", {"message": message})

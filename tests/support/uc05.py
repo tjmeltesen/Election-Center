@@ -22,7 +22,7 @@ from support.records import account
 PASSWORD_HASH = hash_password("plan-password", bytes.fromhex("33" * 16))
 ADMIN, POLL, VOTER, SUSPENDED = "geo-admin", "geo-poll", "geo-voter", "geo-suspended"
 NEW, EDIT, DELETE = "/geography/new", "/geography/edit", "/geography/delete"
-DENIED = ((VOTER, 403), (SUSPENDED, 401), (None, 401))
+DENIED = ((POLL, 403), (VOTER, 403), (SUSPENDED, 401), (None, 401))
 GEOGRAPHY_MODELS = {
     "state": State,
     "county": County,

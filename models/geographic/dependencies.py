@@ -30,7 +30,7 @@ class DependencyCount:
         return f"{self.total} {self.singular if self.total == 1 else self.plural}"
 
 
-GEOGRAPHY_ROLES = {"Administrator", "Poll Manager"}
+GEOGRAPHY_ROLES = {"Administrator"}
 
 GEOGRAPHY_LEVELS = {
     "state": "State",

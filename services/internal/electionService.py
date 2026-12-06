@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from models.auditing.audit import Audit
 from models.auditing.audit_action import AuditAction
 from models.auditing.election_audit import record_election
-from models.ballot_aggregation import lock_source_election
+from models.elections.guards import lock_source_election
 from models.dbservice import DBService
 from models.elections import (
     ELECTION_EDITABLE_STATUSES,

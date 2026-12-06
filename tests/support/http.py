@@ -1,11 +1,21 @@
 """Simulated HTTP request and response for testing."""
 
 from io import BytesIO
+import json
 from typing import Any
 from unittest import mock
 from urllib.parse import urlencode
 
 from handler import ElectionServerHandler
+
+
+def page_data(body: bytes | str) -> dict[str, Any]:
+    """Read page data from either a JSON response or its browser entry document."""
+    text = body.decode("utf-8") if isinstance(body, bytes) else body
+    marker = '<script id="page-data" type="application/json">'
+    if marker in text:
+        text = text.split(marker, 1)[1].split("</script>", 1)[0]
+    return json.loads(text)["data"]
 
 
 def simulate_request(

@@ -1,8 +1,5 @@
 """Voter decisions with one best-effort notification after saving."""
 
-from pathlib import Path
-from string import Template
-
 from models.auditing.audit import Audit, notify_after_commit
 from models.auditing.audit_action import AuditAction
 from models.dbservice import DBService
@@ -14,7 +11,6 @@ from services.logger import get_logger
 logger = get_logger(__name__)
 
 _DECISIONS = {"Approve": "Approved", "Deny": "Denied"}
-_NOTIFICATION_DIR = Path(__file__).resolve().parents[2] / "views" / "notifications"
 
 
 def decide_request(
@@ -83,11 +79,13 @@ def _require_usable_evidence(request: ReviewDetails) -> None:
 
 
 def _decision_email(email: str, decision: str, denial_notes: str) -> Email:
-    filename = "profile_approved.txt" if decision == "Approve" else "profile_denied.txt"
     reason = f"\nReason: {denial_notes}\n" if denial_notes else ""
-    body = Template((_NOTIFICATION_DIR / filename).read_text(encoding="utf-8"))
+    outcome = _DECISIONS[decision].lower()
+    body = f"Your Elections Center Voter application has been {outcome}.\n{reason}"
+    if decision == "Approve":
+        body += "You may now sign in to Elections Center.\n"
     return Email.build_email(
         to=email,
         subject=f"Your Voter application has been {_DECISIONS[decision].lower()}",
-        body=body.substitute(reason=reason),
+        body=body,
     )
