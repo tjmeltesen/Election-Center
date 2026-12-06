@@ -67,6 +67,7 @@ def public_data(value: Any) -> Any:
             "email": user.email if user else "",
             "role_name": role.role_name if role else "",
             "account_status": value.account_status,
+            "precinct_id": value.precinct_id,
         }
     if name in MODEL_FIELDS:
         return {
@@ -95,9 +96,7 @@ def view_response(view: Any, status: HTTPStatus | None = HTTPStatus.OK) -> Respo
         "AccountCreationView",
         "AccountCreationResultView",
     }:
-        data["role"] = "Administrator"
-    if name == "PendingRequestView":
-        data["role"] = view.reviewer_role
+        data["role"] = getattr(view, "viewer_role", "") or "Administrator"
     if name == "AccountCreationView":
         display_fields = {
             "name",

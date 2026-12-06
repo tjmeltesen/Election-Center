@@ -66,12 +66,9 @@
               <a class="nav-link" href="/ballots">Ballots</a>
             </li>
             <li data-roles="Administrator,Poll Manager" hidden>
-              <a class="nav-link" href="/requests/pending">Profile requests</a>
-            </li>
-            <li data-roles="Administrator,Poll Manager" hidden>
               <a class="nav-link" href="/voters">Voter directory</a>
             </li>
-            <li data-roles="Administrator" hidden>
+            <li data-roles="Administrator,Poll Manager" hidden>
               <a class="nav-link" href="/users">User accounts</a>
             </li>
             <li data-roles="Voter" hidden>
@@ -104,8 +101,8 @@
             <div>
               <h1>User accounts</h1>
               <p>
-                Create staff logins and manage existing roles and account
-                status.
+                Create staff logins, manage roles and account status, and
+                review pending profile requests.
               </p>
             </div>
             <a class="button primary" href="/users/create"
@@ -144,6 +141,15 @@
                 ><select name="status">
                   <option value="">Select an option</option>
                 </select></label
+              ><label class="field"
+                ><span>Submitted on/after</span
+                ><input name="start_date" type="date" /></label
+              ><label class="field"
+                ><span>Submitted on/before</span
+                ><input name="end_date" type="date" /></label
+              ><label class="field"
+                ><span>ZIP code</span
+                ><input name="zip_code" type="text" inputmode="numeric" /></label
               >
             </div>
             <div class="actions">
@@ -156,15 +162,18 @@
             class="table-wrap"
             tabindex="0"
             role="region"
-            aria-label="Account, Role, Email, Status, Action"
+            aria-label="Account, Email, Role, Status, Precinct, ZIP, Submitted, Action"
           >
             <table data-table="records">
               <thead>
                 <tr>
                   <th scope="col">Account</th>
-                  <th scope="col">Role</th>
                   <th scope="col">Email</th>
+                  <th scope="col">Role</th>
                   <th scope="col">Status</th>
+                  <th scope="col">Precinct</th>
+                  <th scope="col">ZIP</th>
+                  <th scope="col">Submitted</th>
                   <th scope="col">Action</th>
                 </tr>
               </thead>

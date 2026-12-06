@@ -1,9 +1,9 @@
-"""Account management requests; dataclass views handle HTML rendering."""
+"""Account management requests; dataclass views supply the page state."""
 
-from dataclasses import asdict
 from http import HTTPStatus
 
 from controllers.base.response import Response
+from controllers.base.view_helpers import session_role
 from controllers.user_management_views import (
     AccountDetailView,
     AccountListView,
@@ -11,18 +11,46 @@ from controllers.user_management_views import (
     SearchQuery,
 )
 from models.dbservice import DBService
+from models.reviews.pending_requests import (
+    PendingFilters,
+    account_extras,
+    management_conditions,
+    validate_filters,
+)
 from models.users.account import Account
+from services.internal import precinctService
 from services.logger import get_logger
 from services.security.hashing import generate_csrf_token
+from services.security.rbac import check_permission
 
 logger = get_logger(__name__)
+VIEWER_ROLES = {"Administrator", "Poll Manager"}
 
 
 def user_accounts(
-    *, q: str = "", role: str = "", status: str = "", page: str = "1"
+    *,
+    q: str = "",
+    role: str = "",
+    status: str = "",
+    start_date: str = "",
+    end_date: str = "",
+    zip_code: str = "",
+    page: str = "1",
+    notice: str = "",
+    session_token: str | None = None,
+    message: str = "",
+    response_status: HTTPStatus = HTTPStatus.OK,
 ) -> Response:
-    query = SearchQuery(q, role, status)
-    view = AccountListView(query)
+    viewer_role = session_role(session_token)
+    denial = check_permission(viewer_role or None, VIEWER_ROLES)
+    if denial is not None:
+        return denial
+    query = SearchQuery(q, role, status, start_date, end_date, zip_code)
+    view = AccountListView(
+        query, message=message, notice=notice, viewer_role=viewer_role
+    )
+    filters = PendingFilters("", start_date, end_date, zip_code, role)
+    view.errors = validate_filters(filters)
     try:
         page_number = int(page)
         if page_number < 1:
@@ -33,15 +61,43 @@ def user_accounts(
         )
         view.message = "Invalid page. Clear the search and filters and try again."
         return view.render(HTTPStatus.BAD_REQUEST)
+    if view.errors:
+        logger.warning(
+            "Account list rejected: status=400 field_errors=%s", list(view.errors)
+        )
+        view.message = "Correct the highlighted filters and try again."
+        return view.render(HTTPStatus.BAD_REQUEST)
     try:
         with DBService.transaction():
-            total = Account.count_for_management(**asdict(query))
+            conditions = management_conditions(filters)
+            total = Account.count_for_management(
+                q=query.q, role=query.role, status=query.status, conditions=conditions
+            )
             result = AccountPage(total=total)
             result.page = min(page_number, result.pages)
             result.accounts = Account.list_for_management(
-                **asdict(query), page=result.page
+                q=query.q,
+                role=query.role,
+                status=query.status,
+                page=result.page,
+                conditions=conditions,
             )
+            result.extras = account_extras(
+                [int(account.user_id or 0) for account in result.accounts]
+            )
+            result.precincts = precinctService.precinct_choices()
             view.result = result
+        if session_token is not None:
+            view.role_csrf_token = generate_csrf_token(
+                session_token, "/users/account/role"
+            )
+            view.status_csrf_token = generate_csrf_token(
+                session_token, "/users/account/status"
+            )
+            if viewer_role == "Administrator":
+                view.precinct_csrf_token = generate_csrf_token(
+                    session_token, "/users/account/precinct"
+                )
     except ValueError:
         logger.warning("Account list rejected: status=400 reason=invalid_filters")
         view.message = "Invalid search or filters. Clear them and try again."
@@ -51,7 +107,7 @@ def user_accounts(
         view.message = "Unable to load accounts"
         view.retry_url = query.url("/users", page=page_number)
         return view.render(HTTPStatus.SERVICE_UNAVAILABLE)
-    return view.render()
+    return view.render(response_status)
 
 
 def user_account_details(
@@ -60,13 +116,20 @@ def user_account_details(
     q: str = "",
     role: str = "",
     status: str = "",
+    start_date: str = "",
+    end_date: str = "",
+    zip_code: str = "",
     page: str = "1",
     session_token: str | None = None,
     message: str = "",
     response_status: HTTPStatus = HTTPStatus.OK,
 ) -> Response:
-    query = SearchQuery(q, role, status)
-    view = AccountDetailView(back_url=query.url("/users", page=page), message=message)
+    query = SearchQuery(q, role, status, start_date, end_date, zip_code)
+    view = AccountDetailView(
+        back_url=query.url("/users", page=page),
+        message=message,
+        viewer_role=session_role(session_token),
+    )
     try:
         identifier = int(user_id)
         if identifier < 1:

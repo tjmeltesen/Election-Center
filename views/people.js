@@ -34,28 +34,128 @@ screens.AccountCreationResultView = (d) => {
   });
   setLink("[data-back]", "/users", "User accounts");
 };
+const EDITABLE_STATUSES = ["Approved", "Suspended"];
+function inlineSelect(settings) {
+  const options = settings.choices
+    .map(
+      ([value, label]) =>
+        `<option value="${e(value)}"${
+          String(value) === String(settings.selected) ? " selected" : ""
+        }>${e(label)}</option>`,
+    )
+    .join("");
+  return (
+    `<form class="inline-change" method="post" action="${e(settings.action)}" data-inline="">` +
+    `<input type="hidden" name="csrf_token" value="${e(settings.token)}" />` +
+    `<input type="hidden" name="user_id" value="${e(settings.userId)}" />` +
+    `<input type="hidden" name="return_to" value="${e(settings.returnTo)}" />` +
+    `<select name="${e(settings.field)}" aria-label="${e(settings.label)} for account ${e(settings.userId)}">${options}</select>` +
+    `<button class="button quiet" type="submit">Save</button></form>`
+  );
+}
+function syncInlineForm(form) {
+  const select = $("select", form);
+  const button = $('button[type="submit"]', form);
+  if (!select || !button) return;
+  const saved = [...select.options].find((option) => option.defaultSelected);
+  button.hidden = select.value === (saved ? saved.value : "");
+}
 screens.AccountListView = (d) => {
   selectOptions('[name="role"]', roles, d.query.role, "All roles");
   selectOptions('[name="status"]', statuses, d.query.status, "All statuses");
-  fillForm("main form", d.query);
+  fillForm("main form", d.query, d.errors);
+  const result = d.result;
+  const extras = result.extras || {};
+  const precincts = result.precincts || [];
+  const precinctNames = Object.fromEntries(
+    precincts.map(([value, label]) => [value, label]),
+  );
+  const returnTo = new URLSearchParams({
+    ...d.query,
+    page: result.page,
+  }).toString();
+  const precinctCell = (a) => {
+    if (a.role_name !== "Poll Manager") return "—";
+    if (a.account_status !== "Approved" || !d.precinct_csrf_token)
+      return e(precinctNames[a.precinct_id] || "None");
+    return inlineSelect({
+      action: "/users/account/precinct",
+      token: d.precinct_csrf_token,
+      userId: a.user_id,
+      returnTo,
+      field: "precinct_id",
+      label: "Precinct",
+      choices: [["", "No precinct"], ...precincts],
+      selected: a.precinct_id ?? "",
+    });
+  };
   table(
     "records",
-    ["Name", "Email", "Role", "Status", "Actions"],
-    d.result.accounts.map((a) => [
-      e(a.name),
-      e(a.email),
-      e(a.role_name),
-      pill(a.account_status),
-      link(
-        "Manage",
-        url("/users/account", {
-          ...d.query,
-          page: d.result.page,
-          user_id: a.user_id,
-        }),
-      ),
-    ]),
+    ["Account", "Email", "Role", "Status", "Precinct", "ZIP", "Submitted", "Actions"],
+    result.accounts.map((a) => {
+      const extra = extras[a.user_id] || {};
+      const editable =
+        EDITABLE_STATUSES.includes(a.account_status) &&
+        Boolean(d.role_csrf_token && d.status_csrf_token);
+      const pending = a.account_status === "Pending";
+      const actions = [];
+      if (pending && extra.request_id && a.role_name === "Voter")
+        actions.push(
+          link(
+            "Review application",
+            url("/requests/review", { request_id: extra.request_id }),
+          ),
+        );
+      actions.push(
+        link(
+          "Manage",
+          url("/users/account", {
+            ...d.query,
+            page: result.page,
+            user_id: a.user_id,
+          }),
+        ),
+      );
+      return [
+        e(a.name),
+        e(a.email),
+        editable
+          ? inlineSelect({
+              action: "/users/account/role",
+              token: d.role_csrf_token,
+              userId: a.user_id,
+              returnTo,
+              field: "role_name",
+              label: "Role",
+              choices: roles.map((role) => [role, role]),
+              selected: a.role_name,
+            })
+          : e(a.role_name),
+        editable
+          ? inlineSelect({
+              action: "/users/account/status",
+              token: d.status_csrf_token,
+              userId: a.user_id,
+              returnTo,
+              field: "account_status",
+              label: "Status",
+              choices: EDITABLE_STATUSES.map((item) => [item, item]),
+              selected: a.account_status,
+            })
+          : pill(a.account_status),
+        precinctCell(a),
+        e(extra.zip_code || "") || "—",
+        pending && extra.submitted_at ? e(dateTime(extra.submitted_at)) : "—",
+        actions.join(""),
+      ];
+    }),
   );
+  const records = $('[data-table="records"]');
+  $$("form[data-inline]", records).forEach(syncInlineForm);
+  records.onchange = (event) => {
+    const form = event.target.closest("form[data-inline]");
+    if (form) syncInlineForm(form);
+  };
   pagination(d.result, "/users", d.query);
 };
 screens.AccountDetailView = (d) => {
@@ -96,31 +196,6 @@ screens.AccountDetailView = (d) => {
     user_id: d.resend_user_id,
     csrf_token: d.csrf_token,
   });
-};
-screens.PendingRequestView = (d) => {
-  selectOptions(
-    '[name="role"]',
-    d.reviewer_role === "Administrator" ? roles : ["Voter"],
-    d.filters.role,
-    "All roles",
-  );
-  fillForm("main form", d.filters, d.errors);
-  table(
-    "records",
-    ["Applicant", "Submitted", "ZIP code", "Role"],
-    (d.result?.requests || []).map((item) => [
-      item.role_name === "Voter"
-        ? link(
-            item.name,
-            url("/requests/review", { request_id: item.request_id }),
-          )
-        : e(item.name),
-      e(dateTime(item.submitted_at)),
-      e(item.zip_code),
-      e(item.role_name),
-    ]),
-  );
-  pagination(d.result, "/requests/pending", d.filters);
 };
 screens["request-review"] = (d) => {
   title(d.name);

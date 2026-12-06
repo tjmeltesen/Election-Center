@@ -17,8 +17,10 @@ from models.precincts import (
     PrecinctProfile,
     ZipCoverage,
     ZipRange,
+    assign_manager,
     precinct_managers,
     snapshot_started,
+    unassign_manager,
 )
 from models.precincts.links import poll_manager_role_id
 from models.precincts.rules import database_now
@@ -188,6 +190,37 @@ def _manager_choices(precinct_id: int) -> list[tuple[int, str]]:
         for row in rows
         if row[2] != precinct_id
     ]
+
+
+def precinct_choices() -> list[tuple[int, str]]:
+    cities = {city.city_id: city.city_name for city in City.get_all()}
+    return sorted(
+        (
+            (
+                precinct.precinct_id,
+                f"{precinct.precinct_name} ({cities.get(precinct.city_id, '')})",
+            )
+            for precinct in Precinct.get_all()
+        ),
+        key=lambda item: (item[1], item[0]),
+    )
+
+
+def set_manager_precinct(
+    actor_user_id: int, manager_id: int, precinct_id: int | None
+) -> str:
+    if precinct_id is not None:
+        changed = assign_manager(precinct_id, manager_id, actor_user_id=actor_user_id)
+        return "assigned" if changed else "unchanged"
+    account = Account.get_by_id(manager_id)
+    if account is None or account.role_id != poll_manager_role_id():
+        raise PrecinctError(
+            {"manager_id": "Only accounts with the Poll Manager role can be assigned"}
+        )
+    if account.precinct_id is None:
+        return "unchanged"
+    unassign_manager(account.precinct_id, manager_id, actor_user_id=actor_user_id)
+    return "unassigned"
 
 
 def create_precinct(

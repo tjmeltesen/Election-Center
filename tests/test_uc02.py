@@ -115,9 +115,7 @@ def test_administrator_changes_a_voter_to_poll_manager() -> None:
     assert all(value in message.body for value in ("Voter", "Poll Manager", "UTC"))
     assert "sign in" in message.body.lower()
     assert (
-        simulate_request(
-            "GET", "/requests/pending", cookie=f"session_token={old_token}"
-        )[0]
+        simulate_request("GET", "/users", cookie=f"session_token={old_token}")[0]
         == 401
     )
     saved = _user("role-voter@example.com")
@@ -140,9 +138,9 @@ def test_administrator_changes_a_voter_to_poll_manager() -> None:
     assert (
         status == 200
         and cookie
-        and simulate_request("GET", "/users", cookie=cookie)[0] == 403
+        and simulate_request("GET", "/users", cookie=cookie)[0] == 200
     )
-    assert simulate_request("GET", "/requests/pending", cookie=cookie)[0] == 200
+    assert simulate_request("GET", "/users?status=Pending", cookie=cookie)[0] == 200
 
 
 def test_administrator_changes_account_status() -> None:

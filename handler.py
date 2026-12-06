@@ -8,7 +8,11 @@ from typing import Any
 import json
 
 from controllers.base.response import Response
-from controllers.account_changes import role_submission, status_submission
+from controllers.account_changes import (
+    precinct_submission,
+    role_submission,
+    status_submission,
+)
 from controllers.account_creation import (
     creation_form,
     create_account_submission,
@@ -90,7 +94,6 @@ from controllers.register import register, register_form
 from controllers.voting import vote_ballot, vote_cast, vote_done, vote_home, vote_review
 from controllers.user_management import user_account_details, user_accounts
 from controllers.voter_search import SEARCH_QUERY, voter_profile, voter_search
-from controllers.pending_requests import pending_requests
 from controllers.profile_review import review_request, review_document, submit_decision
 from controllers.account_update import account_settings_form, update_account_submission
 from models.geographic import GEOGRAPHY_ROLES
@@ -134,7 +137,6 @@ GET_ROUTES: dict[str, Callable[..., Response | bytes]] = {
     "/users/account": user_account_details,
     "/users/create": creation_form,
     "/password-setup": password_setup_form,
-    "/requests/pending": pending_requests,
     "/requests/review": review_request,
     "/requests/document": review_document,
     "/geography": geography_dashboard,
@@ -178,6 +180,7 @@ POST_ROUTES: dict[str, Callable[..., Response]] = {
     "/users/account/resend": resend_submission,
     "/users/account/role": role_submission,
     "/users/account/status": status_submission,
+    "/users/account/precinct": precinct_submission,
     "/password-setup": password_setup_submission,
     "/ballots/generate": ballot_generate,
     "/ballots/activate": ballot_activate,
@@ -236,7 +239,6 @@ ROUTE_PERMISSIONS: dict[str, set[str]] = {
     "/requests/review": {"Administrator", "Poll Manager"},
     "/requests/document": {"Administrator", "Poll Manager"},
     "/requests/decision": {"Administrator", "Poll Manager"},
-    "/requests/pending": {"Administrator", "Poll Manager"},
     "/ballots": {"Administrator", "Poll Manager"},
     "/ballots/data": {"Administrator", "Poll Manager"},
     "/ballots/new": {"Administrator"},
@@ -258,12 +260,13 @@ ROUTE_PERMISSIONS: dict[str, set[str]] = {
     "/elections/candidates/new": {"Administrator"},
     "/elections/candidates/edit": {"Administrator"},
     "/elections/delete": {"Administrator"},
-    "/users": {"Administrator"},
-    "/users/account": {"Administrator"},
-    "/users/create": {"Administrator"},
-    "/users/account/resend": {"Administrator"},
-    "/users/account/role": {"Administrator"},
-    "/users/account/status": {"Administrator"},
+    "/users": {"Administrator", "Poll Manager"},
+    "/users/account": {"Administrator", "Poll Manager"},
+    "/users/create": {"Administrator", "Poll Manager"},
+    "/users/account/resend": {"Administrator", "Poll Manager"},
+    "/users/account/role": {"Administrator", "Poll Manager"},
+    "/users/account/status": {"Administrator", "Poll Manager"},
+    "/users/account/precinct": {"Administrator"},
     "/voters": {"Administrator", "Poll Manager"},
     "/voters/profile": {"Administrator", "Poll Manager"},
     # S3 UC01: precinct management is Administrator-only (UC01-FR01).
@@ -289,9 +292,26 @@ ROUTE_PERMISSIONS: dict[str, set[str]] = {
 CONTROLLER_QUERY: dict[Callable[..., object], tuple[str, ...]] = {
     review_request: ("request_id",),
     review_document: ("request_id", "evidence_id"),
-    pending_requests: ("q", "start_date", "end_date", "zip_code", "role", "page"),
-    user_accounts: ("q", "role", "status", "page"),
-    user_account_details: ("user_id", "q", "role", "status", "page"),
+    user_accounts: (
+        "q",
+        "role",
+        "status",
+        "start_date",
+        "end_date",
+        "zip_code",
+        "page",
+        "notice",
+    ),
+    user_account_details: (
+        "user_id",
+        "q",
+        "role",
+        "status",
+        "start_date",
+        "end_date",
+        "zip_code",
+        "page",
+    ),
     geography_dashboard: ("level", "state_id", "county_id", "city_id"),
     geography_form: ("level", "parent_id"),
     geography_edit_form: ("level", "unit_id"),
@@ -334,7 +354,6 @@ _SESSION_CONTEXT = frozenset(
         review_request,
         review_document,
         submit_decision,
-        pending_requests,
         geography_dashboard,
         geography_form,
         geography_submission,
@@ -360,11 +379,13 @@ _SESSION_CONTEXT = frozenset(
         election_delete_form,
         election_delete_submission,
         user_account_details,
+        user_accounts,
         creation_form,
         create_account_submission,
         resend_submission,
         role_submission,
         status_submission,
+        precinct_submission,
         ballot_page,
         ballot_list_data,
         ballot_creation_data,

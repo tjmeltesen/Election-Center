@@ -25,7 +25,6 @@ PAGE_VIEWS = {
     "AccountCreationView": "admin/account-create.html",
     "AccountUpdateView": "all/address.html",
     "AccountCreationResultView": "all/message.html",
-    "PendingRequestView": "all/requests.html",
     "request-review": "all/request-review.html",
     "VoterSearchView": "all/directory.html",
     "VoterProfileView": "all/resident.html",

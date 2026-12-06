@@ -121,27 +121,56 @@ def test_multiple_roles_are_rejected() -> None:
 
 def test_other_callers_cannot_create_accounts() -> None:
     before = _totals()
-    for token in (None, POLL_TOKEN, VOTER_TOKEN):
+    for token in (None, VOTER_TOKEN):
         with pytest.raises(PermissionError):
             creation.create_account(
                 _profile("Voter", "blocked@example.com", "3195551999"), token
             )
     assert _totals() == before
     assert simulate_request("GET", "/users")[0] == 401
-    assert (
-        simulate_request("GET", "/users", cookie=f"session_token={POLL_TOKEN}")[0]
-        == 403
-    )
+    for token in (POLL_TOKEN, ADMIN_TOKEN):
+        assert (
+            simulate_request("GET", "/users", cookie=f"session_token={token}")[0] == 200
+        )
     assert (
         simulate_request("GET", "/users", cookie=f"session_token={VOTER_TOKEN}")[0]
         == 403
     )
 
 
+def test_poll_manager_can_create_accounts_and_change_roles_or_status() -> None:
+    with mock.patch.object(GmailService, "send_email"):
+        assert creation.create_account(
+            _profile("Voter", "poll-created@example.com", "3195551998"), POLL_TOKEN
+        )
+        assert (
+            _change("guarded-voter@example.com", "role", "Poll Manager", POLL_TOKEN)[0]
+            == 200
+        )
+        assert (
+            _change("guarded-voter@example.com", "status", "Suspended", POLL_TOKEN)[0]
+            == 200
+        )
+    saved = _user("guarded-voter@example.com")
+    assert saved.role_name == "Poll Manager" and saved.account_status == "Suspended"
+
+
+def test_poll_manager_cannot_change_own_role_or_status() -> None:
+    with mock.patch.object(GmailService, "send_email") as sender:
+        for action, value in (("role", "Administrator"), ("status", "Suspended")):
+            status, _, _ = _change(
+                "directory-poll@example.com", action, value, POLL_TOKEN
+            )
+            assert status == 403
+    assert not sender.called
+    saved = _user("directory-poll@example.com")
+    assert saved.role_name == "Poll Manager" and saved.account_status == "Approved"
+
+
 def test_other_callers_cannot_change_roles_or_status() -> None:
     before = _totals()
     with mock.patch.object(GmailService, "send_email") as sender:
-        for token in (None, VOTER_TOKEN, POLL_TOKEN):
+        for token in (None, VOTER_TOKEN):
             for action, value in (("role", "Administrator"), ("status", "Suspended")):
                 assert _change("guarded-voter@example.com", action, value, token)[
                     0
@@ -170,7 +199,7 @@ def test_demoted_administrator_loses_administrator_access() -> None:
         and cookie
         and simulate_request("GET", "/users", cookie=cookie)[0] == 403
     )
-    assert simulate_request("GET", "/requests/pending", cookie=cookie)[0] == 403
+    assert simulate_request("GET", "/users?status=Pending", cookie=cookie)[0] == 403
 
 
 def test_failed_credential_email_can_be_resent_until_setup() -> None:

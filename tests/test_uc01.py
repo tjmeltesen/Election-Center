@@ -13,10 +13,8 @@ from models.users.account import Account
 from models.users.user import User
 from services.external import Email, GmailService
 from services.internal import documentStorage as storage
-from support.http import simulate_request
+from support.http import page_data, simulate_request
 from support.uc01 import ADMIN_TOKEN, PASSWORD, POLL_TOKEN, review_data, VOTER_TOKEN
-
-ROUTE = "/requests/pending"
 
 
 def _user(email: str) -> Account:
@@ -27,9 +25,9 @@ def _user(email: str) -> Account:
 
 
 def _open(token: str | None = ADMIN_TOKEN, **filters: str) -> tuple[int, bytes]:
-    query = f"?{urlencode(filters)}" if filters else ""
+    query = urlencode({"status": "Pending", **filters})
     cookie = f"session_token={token}" if token else None
-    status, _, body = simulate_request("GET", f"{ROUTE}{query}", cookie=cookie)
+    status, _, body = simulate_request("GET", f"/users?{query}", cookie=cookie)
     return status, body
 
 
@@ -55,14 +53,27 @@ def test_administrator_sees_pending_requests_only() -> None:
     assert status == 200
     assert b"Alice North" in body and b"Quinn Voter" in body
     assert b"Carol Administrator" in body
-    assert b"Processed Pat" not in body and b"Closed Applicant" not in body
+    assert b"Closed Applicant" not in body
+    result = page_data(body)["result"]
+    reviewable = [
+        account
+        for account in result["accounts"]
+        if account["role_name"] == "Voter"
+        and result["extras"][str(account["user_id"])]["request_id"]
+    ]
+    assert 0 < len(reviewable) < len(result["accounts"])
 
 
 def test_poll_manager_sees_pending_requests() -> None:
     status, body = _open(POLL_TOKEN)
     assert status == 200
     assert b"Alice North" in body and b"Quinn Voter" in body
-    assert b"Processed Pat" not in body
+    data = page_data(body)
+    assert all(
+        account["account_status"] == "Pending"
+        for account in data["result"]["accounts"]
+    )
+    assert not data["precinct_csrf_token"]
 
 
 def test_filter_requests_by_applicant_name() -> None:
@@ -76,16 +87,22 @@ def test_filter_requests_by_date() -> None:
     status, body = _open(start_date="2026-11-01", end_date="2026-11-01")
     assert status == 200
     assert b"Alice North" in body and b"Carol Administrator" in body
-    assert b"2026-11-01 00:00:00 UTC" in body
     assert b"Quinn Voter" not in body
+    extras = page_data(body)["result"]["extras"]
+    assert all(
+        value["submitted_at"].startswith("2026-11-01")
+        for value in extras.values()
+        if value["request_id"]
+    )
 
 
 def test_filter_requests_by_zip_code() -> None:
     status, body = _open(zip_code="00501")
     assert status == 200
     assert b"Alice North" in body and b"Carol Administrator" in body
-    assert b"2026-11-01 00:00:00 UTC" in body
     assert b"Quinn Voter" not in body
+    extras = page_data(body)["result"]["extras"]
+    assert all(value["zip_code"] == "00501" for value in extras.values())
 
 
 def test_filter_requests_by_role() -> None:
@@ -239,7 +256,7 @@ def test_approved_voter_signs_in_with_voter_access() -> None:
     cookie = _session_cookie(headers)
     assert cookie
     assert simulate_request("GET", "/users", cookie=cookie)[0] == 403
-    assert simulate_request("GET", ROUTE, cookie=cookie)[0] == 403
+    assert simulate_request("GET", "/requests/pending", cookie=cookie)[0] == 404
 
 
 def test_pending_applicant_cannot_sign_in() -> None:

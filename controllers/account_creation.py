@@ -1,4 +1,4 @@
-"""Administrator account creation and credential-resend requests."""
+﻿"""Administrator account creation and credential-resend requests."""
 
 from http import HTTPStatus
 
@@ -8,6 +8,7 @@ from controllers.account_creation_views import (
     message_response,
 )
 from controllers.base.response import Response
+from controllers.base.view_helpers import session_role
 from services.internal import accountService
 from services.internal.accountService import AccountCreationValidationError
 from services.logger import get_logger
@@ -21,9 +22,10 @@ def creation_form(session_token: str | None = None) -> Response:
         logger.warning(
             "Account creation form rejected: status=401 reason=session_required"
         )
-        return message_response("Sign in as an Administrator.", HTTPStatus.UNAUTHORIZED)
+        return message_response("Sign in as an Administrator or Poll Manager.", HTTPStatus.UNAUTHORIZED)
     return AccountCreationView(
-        generate_csrf_token(session_token, "/users/create")
+        generate_csrf_token(session_token, "/users/create"),
+        viewer_role=session_role(session_token),
     ).render()
 
 
@@ -44,14 +46,17 @@ def create_account_submission(
             error.errors,
         )
         return AccountCreationView(
-            generate_csrf_token(session_token, "/users/create"), account, error.errors
+            generate_csrf_token(session_token, "/users/create"),
+            account,
+            error.errors,
+            viewer_role=session_role(session_token),
         ).render(error.status)
     except PermissionError:
         logger.warning(
-            "Account creation rejected: status=403 reason=administrator_required"
+            "Account creation rejected: status=403 reason=manager_required"
         )
         return message_response(
-            "Administrator access is required.", HTTPStatus.FORBIDDEN
+            "Administrator or Poll Manager access is required.", HTTPStatus.FORBIDDEN
         )
     except Exception:
         logger.exception("Account creation failed")
@@ -61,9 +66,12 @@ def create_account_submission(
             {
                 "save": "Unable to save this account. Check the account list before retrying."
             },
+            viewer_role=session_role(session_token),
         ).render(HTTPStatus.SERVICE_UNAVAILABLE)
     return AccountCreationResultView(
-        result, generate_csrf_token(session_token, "/users/account/resend")
+        result,
+        generate_csrf_token(session_token, "/users/account/resend"),
+        viewer_role=session_role(session_token),
     ).render()
 
 
@@ -81,10 +89,10 @@ def resend_submission(
         result = accountService.resend_credentials(identifier, session_token)
     except PermissionError:
         logger.warning(
-            "Credential resend rejected: status=403 reason=administrator_required"
+            "Credential resend rejected: status=403 reason=manager_required"
         )
         return message_response(
-            "Administrator access is required.", HTTPStatus.FORBIDDEN
+            "Administrator or Poll Manager access is required.", HTTPStatus.FORBIDDEN
         )
     except ValueError:
         logger.warning(
@@ -105,4 +113,5 @@ def resend_submission(
         result,
         generate_csrf_token(session_token, "/users/account/resend"),
         heading="Credential resend",
+        viewer_role=session_role(session_token),
     ).render(HTTPStatus.OK)

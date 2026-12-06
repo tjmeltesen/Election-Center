@@ -16,6 +16,7 @@ class AccountCreationView:
     csrf_token: str
     account: dict[str, object] = field(default_factory=dict)
     errors: dict[str, str] = field(default_factory=dict)
+    viewer_role: str = "Administrator"
 
     def render(self, status: HTTPStatus | None = HTTPStatus.OK) -> Response:
         return view_response(self, status)
@@ -26,6 +27,7 @@ class AccountCreationResultView:
     result: AccountCreationResult
     csrf_token: str
     heading: str = "Account created"
+    viewer_role: str = "Administrator"
 
     def render(self, status: HTTPStatus | None = HTTPStatus.CREATED) -> Response:
         return view_response(self, status)

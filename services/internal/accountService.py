@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from models.auditing.audit import Audit
 from models.auditing.audit_action import AuditAction
 from models.dbservice import DBService
-from models.users.account import Account
+from models.users.account import ACCOUNT_MANAGER_ROLES, Account
 from models.users.address import Address
 from models.users.role import Role
 from models.users.user import User
@@ -53,7 +53,7 @@ def create_account(
 ) -> AccountCreationResult:
     """Authorize and provision normalized form fields through the atomic models."""
     # Even direct service calls must authenticate before doing provisioning work.
-    Audit.resolve_actor(session_token)
+    Audit.resolve_actor(session_token, allowed_roles=ACCOUNT_MANAGER_ROLES)
     try:
         normalized_account = validate_creation(data)
     except ValueError as error:
@@ -139,7 +139,7 @@ def resend_credentials(
     if user_id <= 0:
         raise ValueError("Select an existing account")
     with DBService.credential_lock(user_id):
-        actor = Audit.resolve_actor(session_token)
+        actor = Audit.resolve_actor(session_token, allowed_roles=ACCOUNT_MANAGER_ROLES)
         temporary_password = secrets.token_urlsafe(24)
         password_hash = User.hash_for_storage(temporary_password)
         with DBService.transaction():

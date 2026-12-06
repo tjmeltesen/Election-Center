@@ -66,12 +66,9 @@
               <a class="nav-link" href="/ballots">Ballots</a>
             </li>
             <li data-roles="Administrator,Poll Manager" hidden>
-              <a class="nav-link" href="/requests/pending">Profile requests</a>
-            </li>
-            <li data-roles="Administrator,Poll Manager" hidden>
               <a class="nav-link" href="/voters">Voter directory</a>
             </li>
-            <li data-roles="Administrator" hidden>
+            <li data-roles="Administrator,Poll Manager" hidden>
               <a class="nav-link" href="/users">User accounts</a>
             </li>
             <li data-roles="Voter" hidden>
@@ -101,7 +98,7 @@
         </aside>
         <header class="page-heading">
           <div class="back">
-            <a class="back-link" href="/requests/pending">← Profile requests</a>
+            <a class="back-link" href="/users?status=Pending">← User accounts</a>
           </div>
           <div class="heading-line">
             <div>
@@ -148,7 +145,7 @@
                 value="Deny"
               >
                 Deny profile</button
-              ><a class="button secondary" href="/requests/pending"
+              ><a class="button secondary" href="/users?status=Pending"
                 >Leave pending</a
               >
             </div>

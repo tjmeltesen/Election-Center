@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from services.internal.documentStorage import StoredDocument
 
 ACCOUNT_PAGE_SIZE = 25
+ACCOUNT_MANAGER_ROLES = ("Administrator", "Poll Manager")
 
 _LOCKOUT_MINUTES = int(os.getenv("LOCKOUT_MINUTES", "15"))
 _MAX_FAILED_ATTEMPTS = int(os.getenv("MAX_FAILED_ATTEMPTS", "3"))
@@ -189,7 +190,7 @@ class Account(SQLModel, table=True):
             raise ValueError(field_errors(error)) from None
         with DBService.transaction():
             actor = (
-                Audit.resolve_actor(session_token)
+                Audit.resolve_actor(session_token, allowed_roles=ACCOUNT_MANAGER_ROLES)
                 if session_token is not None
                 else None
             )
@@ -283,7 +284,8 @@ class Account(SQLModel, table=True):
         """Validate and save supplied account fields with administrator authority.
 
         Args:
-            session_token: Active Administrator session authorizing the update.
+            session_token: Administrator or Poll Manager session authorizing the
+                update; only an Administrator session may change precinct_id.
             notify: Optional callback dispatched after a changed account commits.
             **values: AccountBase fields: role_id, precinct_id, account_status,
                 and must_change_password. Omitted fields remain unchanged.
@@ -315,7 +317,11 @@ class Account(SQLModel, table=True):
             previous = type(self).get_by_id(self.user_id)
             if previous is None:
                 raise ValueError("Account does not exist")
-            actor = Audit.resolve_actor(session_token)
+            actor = Audit.resolve_actor(
+                session_token, allowed_roles=ACCOUNT_MANAGER_ROLES
+            )
+            if "precinct_id" in supplied:
+                Audit.resolve_actor(session_token)
             role = previous.role
             if "role_id" in supplied:
                 candidate_role = Role.get_by_id(submitted.role_id)
@@ -334,6 +340,17 @@ class Account(SQLModel, table=True):
                 )
             if status not in {"Approved", "Suspended"}:
                 raise ValueError("Select Approved or Suspended.")
+            if (
+                actor == self.user_id
+                and previous.role.role_name != "Administrator"
+                and (
+                    role.role_name != previous.role.role_name
+                    or (previous.account_status == "Approved" and status == "Suspended")
+                )
+            ):
+                raise PermissionError(
+                    "You cannot change the role or suspend your own account."
+                )
             disables_admin = (
                 role.role_name != "Administrator"
                 or (previous.account_status == "Approved" and status == "Suspended")
