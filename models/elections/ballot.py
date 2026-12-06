@@ -165,7 +165,7 @@ def getRaces(ballot: Ballot) -> list[Race]:
                     col(PrecinctConstituency.precinct_id).is_not(None),
                 ),
             )
-            .options(selectinload(Race.candidates)) # type: ignore[arg-type]
+            .options(selectinload(Race.candidates))  # type: ignore[arg-type]
             .order_by(col(Race.display_order), col(Race.race_id))
         ).all()
     )
