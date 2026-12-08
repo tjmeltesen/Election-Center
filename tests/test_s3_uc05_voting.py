@@ -108,20 +108,45 @@ def test_voter_sees_every_race_and_candidate_on_their_ballot(ballot: World) -> N
 
 
 def test_review_then_cast_counts_selections_and_marks_voter(ballot: World) -> None:
-    fields = ballot_form(ballot)
-    status, _, review = post(
-        "/vote/review", ballot.voter, "/vote", **fields, race_1="2", race_2="abstain"
-    )
-    assert status == HTTPStatus.OK
     from support.http import page_data
 
+    fields = ballot_form(ballot)
+    status, _, review = post(
+        "/vote/review", ballot.voter, "/vote", **fields, race_1="1", race_2="abstain"
+    )
+    assert status == HTTPStatus.OK
+    assert 'formaction="/vote/review"' in review
+    review_data = page_data(review)
+    assert review_data["choices"] == [
+        {"race": "Mayor", "choice": "Ada", "party_affiliation": "Independent"},
+        {"race": "Council", "choice": "Left blank", "party_affiliation": None},
+    ]
+
+    status, headers, editor = post(
+        "/vote/review",
+        ballot.voter,
+        "/vote",
+        **review_data["hidden"],
+        **review_data["selections"],
+        change_choices="1",
+    )
+    assert status == HTTPStatus.OK
+    assert headers["Cache-Control"] == "no-store"
+    editor_data = page_data(editor)
+    assert editor_data["selections"] == {"race_1": ADA, "race_2": "abstain"}
+
+    selections = {**editor_data["selections"], "race_1": GRACE}
+    status, _, review = post(
+        "/vote/review", ballot.voter, "/vote", **editor_data["hidden"], **selections
+    )
+    assert status == HTTPStatus.OK
     assert page_data(review)["choices"] == [
-        {"race": "Mayor", "choice": "Grace"},
-        {"race": "Council", "choice": "Left blank"},
+        {"race": "Mayor", "choice": "Grace", "party_affiliation": None},
+        {"race": "Council", "choice": "Left blank", "party_affiliation": None},
     ]
     assert counts() == {ADA: 0, GRACE: 0, KIM: 0, LEE: 0}  # review casts nothing
     status, headers, body = post(
-        "/vote/cast", ballot.voter, "/vote", **fields, race_1="2", race_2="abstain"
+        "/vote/cast", ballot.voter, "/vote", **page_data(review)["hidden"], **selections
     )
     assert status == HTTPStatus.SEE_OTHER
     assert headers["Location"] == "/vote/done" and body == ""

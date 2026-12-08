@@ -148,8 +148,16 @@
             cannot be changed.
           </p>
           <div class="actions">
-            <button class="button primary" type="submit">Cast my ballot</button
-            ><a class="button secondary" href="/vote">Cancel</a>
+            <button class="button primary" type="submit">Cast my ballot</button>
+            <button
+              class="button secondary"
+              type="submit"
+              formaction="/vote/review"
+              name="change_choices"
+              value="1"
+            >
+              Change choices
+            </button>
           </div>
           <p class="form-error" role="alert" tabindex="-1"></p>
         </form>
