@@ -7,6 +7,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from controllers.base.response import Response
+from services.security import session as session_service
 
 VIEWS_PAGES = Path(__file__).resolve().parents[2] / "views"
 
@@ -16,12 +17,14 @@ PAGE_VIEWS = {
     "register": "all/register.html",
     "help": "all/help.html",
     "voting-guide": "all/voting-guide.html",
+    "election-results": "all/results.html",
     "RecoveryRequestView": "all/recover.html",
     "CodeConfirmationView": "all/recover-verify.html",
     "NewPasswordView": "all/recover-reset.html",
     "PasswordSetupView": "all/recover-reset.html",
     "AccountListView": "admin/accounts.html",
     "AccountDetailView": "admin/account-detail.html",
+    "AccountProfileView": "all/profile.html",
     "AccountCreationView": "admin/account-create.html",
     "AccountUpdateView": "all/address.html",
     "AccountCreationResultView": "all/message.html",
@@ -96,7 +99,13 @@ def page_response(
     )
 
 
-def root_controller() -> Response:
+def root_controller(session_token: str | None = None) -> Response:
+    if session_token and session_service.get_session(session_token):
+        return Response(
+            status=HTTPStatus.FOUND,
+            location="/home",
+            headers={"Cache-Control": "no-store"},
+        )
     return page_response("landing")
 
 

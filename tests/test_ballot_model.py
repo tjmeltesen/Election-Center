@@ -16,7 +16,7 @@ def test_create_get_ballot_and_races(election):
     assert loaded.activation_end is None
 
     races = getRaces(loaded)
-    assert [race.name for race in races] == ["Unlinked", "<script>", "Council"]
+    assert [race.name for race in races] == ["<script>", "Council"]
     assert all(isinstance(race, Race) for race in races)
 
     council = next(race for race in races if race.name == "Council")

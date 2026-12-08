@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar, Self
 
 from pydantic import NaiveDatetime
-from sqlalchemy import or_
 from sqlalchemy.dialects.mysql import DATETIME
 from sqlalchemy.orm import selectinload
 from sqlmodel import (
@@ -21,6 +20,7 @@ from sqlmodel import (
 
 from models.dbservice import DBService
 from models.elections.race import Race
+from models.elections.race_applicability import RaceApplicability
 
 if TYPE_CHECKING:
     from models.elections.election_precinct import ElectionPrecinct
@@ -133,37 +133,31 @@ class Ballot(SQLModel, table=True):
         return DBService.execute(self)
 
 
-def getBallot(election_id: int, precinct_id: int) -> Ballot:
+def getBallot(election_id: int, precinct_id: int, *, lock: bool = False) -> Ballot:
     """UC9: one shared ballot for all voters in this election/precinct."""
-    ballot = DBService.execute(
-        select(Ballot).where(
-            col(Ballot.election_id) == election_id,
-            col(Ballot.precinct_id) == precinct_id,
-        )
-    ).first()
+    query = select(Ballot).where(
+        col(Ballot.election_id) == election_id,
+        col(Ballot.precinct_id) == precinct_id,
+    )
+    ballot = DBService.execute(query.with_for_update() if lock else query).first()
     if ballot is None:
         raise ValueError("Ballot not found")
     return ballot
 
 
 def getRaces(ballot: Ballot) -> list[Race]:
-    """UC13.1 / UC13.4: races on this ballot (election-wide or precinct constituency)."""
-    from models.precincts.links import PrecinctConstituency
-
+    """UC13.1 / UC13.4: races assigned to the ballot's precinct."""
     return list(
         DBService.execute(
             select(Race)
-            .outerjoin(
-                PrecinctConstituency,
-                (col(PrecinctConstituency.constituency_id) == col(Race.constituency_id))
-                & (col(PrecinctConstituency.precinct_id) == ballot.precinct_id),
+            .join(
+                RaceApplicability,
+                (col(RaceApplicability.election_id) == col(Race.election_id))
+                & (col(RaceApplicability.race_id) == col(Race.race_id)),
             )
             .where(
-                col(Race.election_id) == ballot.election_id,
-                or_(
-                    col(Race.constituency_id).is_(None),
-                    col(PrecinctConstituency.precinct_id).is_not(None),
-                ),
+                col(RaceApplicability.election_id) == ballot.election_id,
+                col(RaceApplicability.precinct_id) == ballot.precinct_id,
             )
             .options(selectinload(Race.candidates))  # type: ignore[arg-type]
             .order_by(col(Race.display_order), col(Race.race_id))

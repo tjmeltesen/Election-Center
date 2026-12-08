@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from models.auditing.audit import Audit
 from models.auditing.audit_action import AuditAction
 from models.auditing.election_audit import record_election
-from models.elections.guards import lock_source_election
+from models.elections.guards import database_utc_now, lock_source_election
 from models.dbservice import DBService
 from models.elections import (
     ELECTION_EDITABLE_STATUSES,
@@ -545,7 +545,7 @@ def race_choices(election_id: int | None = None) -> list[tuple[int, str]]:
 
 # candidates in a race, A to Z
 def list_candidates(race_id: int) -> list[Candidate]:
-    return sorted(Candidate.list_for_race(race_id), key=lambda row: row.name.lower())
+    return sorted(Candidate.list_for_race_id(race_id), key=lambda row: row.name.lower())
 
 
 # one candidate, None if they're gone
@@ -592,7 +592,7 @@ def create_candidate(data: CandidateInput, session_token: str | None) -> Candida
             Race.update(
                 race_id,
                 actor_user_id=actor_user_id,
-                unopposed=len(Candidate.list_for_race(race_id)) < 2,
+                unopposed=len(Candidate.list_for_race_id(race_id)) < 2,
             )
             record_election(
                 actor_user_id=actor_user_id,
@@ -735,9 +735,8 @@ def release_blocker(race_id: int) -> str | None:
     election = Election.get_by_id(election_id) if election_id is not None else None
     if election is None:
         return None
-    # commented out because the model has no mechanism for this
-    # if election.end_date < datetime.now():
-    #     return "This race cannot be released because its election hasn't closed."
+    if election.end_date > database_utc_now():
+        return "Results can be released once the election closes."
     return None
 
 
@@ -809,7 +808,7 @@ def _delete_candidate(candidate_id: int, actor_user_id: int) -> str:
     Race.update(
         race.race_id,
         actor_user_id=actor_user_id,
-        unopposed=len(Candidate.list_for_race(race.race_id)) < 2,
+        unopposed=len(Candidate.list_for_race_id(race.race_id)) < 2,
     )
     record_election(
         actor_user_id=actor_user_id,

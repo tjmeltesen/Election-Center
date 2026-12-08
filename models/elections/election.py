@@ -25,12 +25,18 @@ ELECTION_MANAGE_ROLES = {"Administrator"}
 ELECTION_VIEW_ROLES = {"Administrator", "Poll Manager"}
 
 # in order; setup is only editable while Scheduled
-ELECTION_STATUSES = ("Scheduled", "Open", "Closed", "Declared")
+ELECTION_STATUS_CLOSED = "Closed"
+ELECTION_STATUS_DECLARED = "Declared"
+ELECTION_STATUSES = (
+    "Scheduled",
+    "Open",
+    ELECTION_STATUS_CLOSED,
+    ELECTION_STATUS_DECLARED,
+)
 ELECTION_EDITABLE_STATUSES = ("Scheduled",)
 
 # set after a commit that may move an election's status or its next start/end time
 STATUS_CLOCK_CHANGED = threading.Event()
-ELECTION_STATUS_CLOSED = "Closed"
 
 
 class ElectionBase(SQLModel):
@@ -87,6 +93,21 @@ class Election(SQLModel, table=True):
         sa_column_kwargs={"server_default": "Scheduled"},
     )
     created_by: int | None = Field(default=None, foreign_key="account.user_id")
+
+    @classmethod
+    def declare_results(cls, election_id: int) -> bool:
+        """Publish election-wide results after an authorized declaration."""
+        result = DBService.execute(
+            update(cls)
+            .where(
+                col(cls.election_id) == election_id,
+                col(cls.end_date) <= func.utc_timestamp(6),
+                col(cls.election_status) != ELECTION_STATUS_DECLARED,
+            )
+            .values(election_status=ELECTION_STATUS_DECLARED)
+            .execution_options(synchronize_session=False)
+        )
+        return result.rowcount == 1
 
     @classmethod
     def refresh_statuses(cls, election_id: int | None = None) -> None:

@@ -11,11 +11,73 @@ function personForm(d, action) {
   );
   selectOptions('[name="role_name"]', roles, values.role_name);
   const f = $(`main form[action="${action}"]`);
-  fillForm(f, { ...values, csrf_token: d.csrf_token }, d.errors);
+  const hidden = { csrf_token: d.csrf_token };
+  if (d.section) hidden.section = d.section;
+  fillForm(f, { ...values, ...hidden }, d.errors);
 }
 screens.register = (d) => personForm(d, "/register");
 screens.AccountCreationView = (d) => personForm(d, "/users/create");
-screens.AccountUpdateView = (d) => personForm(d, "/users/update");
+function showAccountDetails(account) {
+  for (const field of ["name", "dob", "email", "phone", "carrier"]) {
+    const value = account[field] || "Not provided";
+    text(
+      `[data-profile="${field}"]`,
+      field === "carrier" ? value.replaceAll("_", " ") : value,
+    );
+  }
+}
+screens.AccountProfileView = ({ account }) => {
+  showAccountDetails(account);
+  text('[data-profile="address"]', account.address || "Not provided");
+  text(
+    '[data-profile="zip"]',
+    [account.zip_code, account.zip_plus4].filter(Boolean).join("-") || "Not provided",
+  );
+};
+screens.AccountUpdateView = (d) => {
+  const template = $(`#edit-${d.section}`);
+  title(template.dataset.title);
+  $("[data-profile-fields]").append(template.content.cloneNode(true));
+  if (d.current_account) showAccountDetails(d.current_account);
+  if (d.current_address) {
+    const { address, zip_code, zip_plus4 } = d.current_address;
+    text("[data-current-address]", address || "No address on file");
+    text("[data-current-zip]", [zip_code, zip_plus4].filter(Boolean).join("-"));
+  }
+  const form = $('main form[action="/users/update"]');
+  if (d.section !== "password") {
+    form.append($("#profile-confirmation-template").content.cloneNode(true));
+    $('button[type="submit"]', form).setAttribute("aria-haspopup", "dialog");
+  }
+  personForm(d, "/users/update");
+  if (d.section === "password") return;
+  const dialog = $("#confirm-profile-save");
+  const password = $('[name="password"]', dialog);
+  const openPrompt = () => {
+    password.disabled = false;
+    dialog.showModal();
+  };
+  form.addEventListener("submit", (event) => {
+    if (dialog.open) return;
+    event.preventDefault();
+    openPrompt();
+  });
+  const closePrompt = () => {
+    password.value = "";
+    password.disabled = true;
+    dialog.close();
+  };
+  $("[data-cancel-profile-save]", dialog).addEventListener("click", closePrompt);
+  dialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closePrompt();
+  });
+  if (d.errors?.password) {
+    text("#profile-password-error", d.errors.password);
+    visible("#profile-password-error", true);
+    openPrompt();
+  }
+};
 screens.AccountCreationResultView = (d) => {
   title(d.heading);
   text(

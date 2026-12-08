@@ -19,6 +19,7 @@ from controllers.account_creation import (
     resend_submission,
 )
 from controllers.election_release import race_release_form, release_race
+from controllers.election_results import election_results
 from controllers.password_setup import password_setup_form, password_setup_submission
 from controllers.base.rendering import (
     VIEWS_PAGES,
@@ -124,6 +125,7 @@ UI_ASSETS = {
 GET_ROUTES: dict[str, Callable[..., Response | bytes]] = {
     "/help": help_controller,
     "/voting-guide": voting_guide_controller,
+    "/results": election_results,
     "/home": home,
     "/": root_controller,
     "/recovery.html": recovery_controller,
@@ -235,6 +237,7 @@ MULTI_VALUE_FIELDS = {"precinct_ids"}
 ROUTE_PERMISSIONS: dict[str, set[str]] = {
     "/home": ALLOWED_ROLES,
     "/account_settings": ALLOWED_ROLES,
+    "/results": ALLOWED_ROLES,
     "/users/update": ALLOWED_ROLES,
     "/requests/review": {"Administrator", "Poll Manager"},
     "/requests/document": {"Administrator", "Poll Manager"},
@@ -290,6 +293,7 @@ ROUTE_PERMISSIONS: dict[str, set[str]] = {
 
 # GET query input is opt-in and separate from trusted session/cookie context.
 CONTROLLER_QUERY: dict[Callable[..., object], tuple[str, ...]] = {
+    account_settings_form: ("edit",),
     review_request: ("request_id",),
     review_document: ("request_id", "evidence_id"),
     user_accounts: (
@@ -345,12 +349,14 @@ CONTROLLER_QUERY: dict[Callable[..., object], tuple[str, ...]] = {
     precinct_list: ("notice",),
     precinct_manage: ("precinct_id", "notice"),
     vote_ballot: ("election_id",),
+    election_results: ("election_id",),
 }
 
 # Trusted cookie args; most authenticated controllers only need session_token.
 _SESSION_CONTEXT = frozenset(
     {
         home,
+        root_controller,
         review_request,
         review_document,
         submit_decision,
@@ -412,6 +418,7 @@ _SESSION_CONTEXT = frozenset(
         vote_review,
         vote_cast,
         vote_done,
+        election_results,
     }
 )
 _CONTROLLER_CONTEXT_SPECIAL: dict[Callable[..., object], tuple[str, ...]] = {
@@ -429,6 +436,8 @@ _BALLOT_MUTATIONS = {
 
 
 class ElectionServerHandler(BaseHTTPRequestHandler):
+    _account_name: str | None
+
     def _extract_session_token(self, name: str = "session_token") -> str | None:
         try:
             cookie = SimpleCookie()
@@ -480,6 +489,7 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
         )
         permission_error = check_permission(user_role, required_roles)
         if permission_error is None:
+            self._account_name = session_data.get("name") if session_data else None
             return True
         if self._ballot_wants_json(path):
             status = permission_error.status
@@ -550,6 +560,7 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         self._response_started = False
+        self._account_name = None
         path = ""
         try:
             url = urlsplit(self.path)
@@ -702,6 +713,7 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         self._response_started = False
+        self._account_name = None
         path = ""
         try:
             path = urlsplit(self.path).path
@@ -751,6 +763,11 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
             if "screen" in payload and "application/json" not in self.headers.get(
                 "Accept", ""
             ):
+                data = payload["data"]
+                if self._account_name and (
+                    data.get("role") or data.get("reviewer_role")
+                ):
+                    data["account_name"] = self._account_name
                 body = page_document(payload, self.path)
                 response_headers["content-type"] = "text/html; charset=utf-8"
 

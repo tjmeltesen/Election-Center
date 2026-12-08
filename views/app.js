@@ -187,14 +187,29 @@ function site(data, screen) {
   const role = data.role || data.reviewer_role || "";
   visible("[data-public]", !role);
   visible("[data-authenticated]", Boolean(role));
-  text("[data-account-name]", screen === "home" ? data.name : role);
+  text(
+    "[data-account-name]",
+    data.account_name || (screen === "home" ? data.name : "") || role,
+  );
   text("[data-account-role]", role);
   $$("[data-roles]").forEach((node) => {
     node.hidden = !node.dataset.roles.split(",").includes(role);
   });
   visible("[data-admin]", role === "Administrator");
+  text('.account-navigation a[href="/home"]', "Home");
+  const nav = $(".account-navigation .nav-tabs");
+  if (nav && ["Administrator", "Poll Manager", "Voter"].includes(role)) {
+    const item = document.createElement("li");
+    const results = document.createElement("a");
+    results.className = "nav-link";
+    results.href = "/results";
+    results.textContent = "Election results";
+    item.append(results);
+    nav.append(item);
+  }
+  const currentPath = screen === "home" ? "/home" : location.pathname;
   $$("nav .nav-link").forEach((a) => {
-    if (a.getAttribute("href") === location.pathname) {
+    if (a.getAttribute("href") === currentPath) {
       a.classList.add("active");
       a.setAttribute("aria-current", "page");
     }

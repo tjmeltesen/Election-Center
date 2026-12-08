@@ -22,7 +22,9 @@ def creation_form(session_token: str | None = None) -> Response:
         logger.warning(
             "Account creation form rejected: status=401 reason=session_required"
         )
-        return message_response("Sign in as an Administrator or Poll Manager.", HTTPStatus.UNAUTHORIZED)
+        return message_response(
+            "Sign in as an Administrator or Poll Manager.", HTTPStatus.UNAUTHORIZED
+        )
     return AccountCreationView(
         generate_csrf_token(session_token, "/users/create"),
         viewer_role=session_role(session_token),
@@ -52,9 +54,7 @@ def create_account_submission(
             viewer_role=session_role(session_token),
         ).render(error.status)
     except PermissionError:
-        logger.warning(
-            "Account creation rejected: status=403 reason=manager_required"
-        )
+        logger.warning("Account creation rejected: status=403 reason=manager_required")
         return message_response(
             "Administrator or Poll Manager access is required.", HTTPStatus.FORBIDDEN
         )
@@ -88,9 +88,7 @@ def resend_submission(
             raise ValueError("Invalid account ID")
         result = accountService.resend_credentials(identifier, session_token)
     except PermissionError:
-        logger.warning(
-            "Credential resend rejected: status=403 reason=manager_required"
-        )
+        logger.warning("Credential resend rejected: status=403 reason=manager_required")
         return message_response(
             "Administrator or Poll Manager access is required.", HTTPStatus.FORBIDDEN
         )

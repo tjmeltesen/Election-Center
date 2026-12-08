@@ -182,4 +182,4 @@ def getCandidates(race: Race) -> list["Candidate"]:
     """UC13.1 / UC13.2: candidates contesting this race (for ballot + profile)."""
     from models.elections.candidate import Candidate
 
-    return Candidate.list_for_race(race.race_id)
+    return Candidate.list_for_race_id(race.race_id)

@@ -118,7 +118,7 @@
             <input name="csrf_token" type="hidden" /><input
               name="election_id"
               type="hidden"
-            /><input name="revision" type="hidden" />
+            />
             <div data-races=""></div>
             <div class="actions">
               <button class="button primary" type="submit">Review ballot</button
@@ -140,10 +140,34 @@
       ><fieldset>
         <legend></legend>
         <div class="choices"></div></fieldset></template
-    ><template id="candidate-template"
-      ><label class="choice"
-        ><input type="radio" required /><span></span></label></template
-    ><noscript
+    >
+    <template id="candidate-template">
+      <div class="candidate-choice">
+        <label class="choice">
+          <input type="radio" required />
+          <span>
+            <span data-candidate-name></span>
+            <small class="candidate-party" data-candidate-party hidden></small>
+          </span>
+        </label>
+        <button class="button secondary" type="button" data-view-profile hidden>
+          View profile
+        </button>
+      </div>
+    </template>
+    <dialog id="candidate-profile" aria-labelledby="candidate-profile-name">
+      <h2 id="candidate-profile-name"></h2>
+      <p data-profile-race></p>
+      <dl class="facts">
+        <div><dt>Party affiliation</dt><dd data-profile-party></dd></div>
+        <div><dt>Biography</dt><dd data-profile-bio></dd></div>
+        <div><dt>Platform</dt><dd data-profile-platform></dd></div>
+      </dl>
+      <form method="dialog" class="actions">
+        <button class="button secondary" autofocus>Close</button>
+      </form>
+    </dialog>
+    <noscript
       >JavaScript is required to load election data and submit election
       workflows.</noscript
     >

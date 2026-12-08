@@ -9,7 +9,7 @@ from models.dbservice import DBService
 from models.users.address import Address
 from services.external import GmailService
 from services.security import session as sessions
-from support.http import simulate_request
+from support.http import page_data, simulate_request
 from support.uc02 import (
     _change,
     _create,
@@ -45,8 +45,9 @@ def test_account_settings_displays_optional_address() -> None:
 
     status, _, body = simulate_request("GET", "/account_settings", cookie=cookie)
     assert status == 200
-    assert b'value="12 Main Street"' in body
-    assert b'value="01234"' in body
+    assert b'<form action="/users/update"' not in body
+    assert page_data(body)["account"]["address"] == "12 Main Street"
+    assert page_data(body)["account"]["zip_code"] == "01234"
 
 
 def test_user_management_shows_roles_and_statuses() -> None:
@@ -115,8 +116,7 @@ def test_administrator_changes_a_voter_to_poll_manager() -> None:
     assert all(value in message.body for value in ("Voter", "Poll Manager", "UTC"))
     assert "sign in" in message.body.lower()
     assert (
-        simulate_request("GET", "/users", cookie=f"session_token={old_token}")[0]
-        == 401
+        simulate_request("GET", "/users", cookie=f"session_token={old_token}")[0] == 401
     )
     saved = _user("role-voter@example.com")
     assert saved.role_name == "Poll Manager"

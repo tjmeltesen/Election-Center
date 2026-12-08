@@ -1,10 +1,12 @@
 """S3 UC01: manage precincts and voter eligibility, against MySQL."""
 
 from http import HTTPStatus
+from unittest import mock
 
 import pytest
 from sqlalchemy import text
 
+from controllers.register import register
 from models.dbservice import DBService
 from models.elections.election_eligibility import ElectionEligibility
 from models.precincts import (
@@ -21,7 +23,12 @@ from models.precincts import (
     unassign_manager,
 )
 from models.precincts.zip_codes import ZipRange, compress
+from models.users.account import Account
 from models.users.address import Address
+from models.users.user import User
+from services.external import GmailService
+from services.internal.documentStorage import StoredDocument
+from support.http import page_data
 from support.s3 import (
     PASSWORD,
     PROFILE,
@@ -183,6 +190,88 @@ def test_coverage_assigns_covered_voters_and_flags_the_rest(world: World) -> Non
     assert audit_actions() == ["precinct_coverage_added", "voter_precinct_assigned"]
 
 
+@pytest.mark.parametrize(
+    ("role", "zip_code", "zip_plus4", "expected_precinct"),
+    [
+        ("Voter", "52242", "0007", 1),
+        ("Voter", "52242", "0051", 2),
+        ("Voter", "52243", "0007", None),
+        ("Voter", "52242", "0099", None),
+        ("Voter", "52242", "", None),
+        ("Poll Manager", "52242", "0007", None),
+    ],
+)
+def test_staff_creation_assigns_the_precinct_for_the_full_zip(
+    world: World,
+    role: str,
+    zip_code: str,
+    zip_plus4: str,
+    expected_precinct: int | None,
+) -> None:
+    cover(world, 1, "52242-0001", "0010")
+    cover(world, 2, "52242-0048", "0052")
+    email = "created@example.test"
+    with mock.patch.object(GmailService, "send_email"):
+        status, _, _ = post(
+            "/users/create",
+            world.admin,
+            "/users/create",
+            role_name=role,
+            name="Created Account",
+            email=email,
+            phone="3195550129",
+            carrier="VERIZON",
+            dob="1990-05-01",
+            address="9 Oak St",
+            zip_code=zip_code,
+            zip_plus4=zip_plus4,
+        )
+    assert status == HTTPStatus.CREATED
+    user = User.get_by_email(email)
+    assert user is not None
+    address = Address.get_by_user_id(user.user_id)
+    assert address is not None and address.zip_plus4 == (zip_plus4 or None)
+    assert precinct_of(user.user_id) == expected_precinct
+    assignment = DBService.execute(
+        text(
+            "SELECT actor_user_id FROM audit_event "
+            "WHERE action = 'voter_precinct_assigned' AND affected_user_id = :user_id"
+        ).bindparams(user_id=user.user_id)
+    ).scalar_one_or_none()
+    assert assignment == (
+        world.admin.user_id if expected_precinct is not None else None
+    )
+
+
+def test_public_signup_assigns_a_pending_voter_from_zip_coverage(world: World) -> None:
+    cover(world, 1, "52242-0001", "0010")
+    email = "applicant@example.test"
+    with mock.patch(
+        "controllers.register.stage_documents",
+        return_value=[
+            StoredDocument("a" * 64, "image/png"),
+            StoredDocument("b" * 64, "image/jpeg"),
+        ],
+    ):
+        response = register(
+            password=PASSWORD,
+            confirm_password=PASSWORD,
+            name="New Voter",
+            email=email,
+            phone="3195550129",
+            carrier="Other",
+            address="9 Oak St",
+            zip_code="52242",
+            zip_plus4="0010",
+        )
+    assert response.status == HTTPStatus.SEE_OTHER
+    user = User.get_by_email(email)
+    assert user is not None
+    account = Account.get_by_id(user.user_id)
+    assert account is not None and account.account_status == "Pending"
+    assert account.precinct_id == 1
+
+
 def test_overlapping_coverage_is_rejected_naming_the_other_precinct(
     world: World,
 ) -> None:
@@ -240,22 +329,25 @@ def test_address_change_reassigns_voter(world: World) -> None:
 def test_account_settings_address_change_reassigns_voter(world: World) -> None:
     cover(world, 1, "52242-0001", "0010")
     cover(world, 2, "52242-0050")
-    status, _, _ = post(
+    status, headers, _ = post(
         "/users/update",
         world.voter,
         "/account_settings",
+        section="address",
         address="9 Oak St",
         zip_code="52242",
         zip_plus4="0050",
         password=PASSWORD,
     )
-    assert status == HTTPStatus.OK
+    assert status == HTTPStatus.SEE_OTHER
+    assert headers["Location"] == "/account_settings"
     assert precinct_of(world.voter.user_id) == 2
     # An uncovered ZIP+4 leaves the Voter unassigned but keeps the address.
     post(
         "/users/update",
         world.voter,
         "/account_settings",
+        section="address",
         address="9 Oak St",
         zip_code="52242",
         zip_plus4="9999",
@@ -264,6 +356,153 @@ def test_account_settings_address_change_reassigns_voter(world: World) -> None:
     assert precinct_of(world.voter.user_id) is None
     address = Address.get_by_user_id(world.voter.user_id)
     assert address is not None and address.zip_plus4 == "9999"
+
+
+def test_profile_move_keeps_the_started_elections_original_zip(world: World) -> None:
+    cover(world, 1, "52242-0001", "0010")
+    cover(world, 2, "52243-0050")
+    add_election(1, "Underway", UNDERWAY, [1, 2])
+
+    status, body = get("/account_settings", world.voter)
+    assert status == HTTPStatus.OK
+    assert page_data(body)["account"]["address"] == "1 Elm St"
+    assert "Change address" in body
+    assert '<form action="/users/update"' not in body
+    status, body = get("/account_settings?edit=address", world.voter)
+    assert status == HTTPStatus.OK
+    editor = page_data(body)
+    assert editor["current_address"] == {
+        "address": "1 Elm St",
+        "zip_code": "52242",
+        "zip_plus4": "0005",
+    }
+    assert editor["account"] == {"address": "", "zip_code": "", "zip_plus4": ""}
+
+    status, _, rejected = post(
+        "/users/update",
+        world.voter,
+        "/account_settings",
+        section="address",
+        password="wrong password",
+        address="9 Oak St",
+        zip_code="52243",
+        zip_plus4="0050",
+    )
+    assert status == HTTPStatus.UNAUTHORIZED
+    assert "wrong password" not in rejected
+    rejected_data = page_data(rejected)
+    assert rejected_data["current_address"] == editor["current_address"]
+    assert rejected_data["account"]["address"] == "9 Oak St"
+
+    status, _, _ = post(
+        "/users/update",
+        world.voter,
+        "/account_settings",
+        section="address",
+        password=PASSWORD,
+        address="9 Oak St",
+        zip_code="52243",
+        zip_plus4="0050",
+    )
+    assert status == HTTPStatus.SEE_OTHER
+    assert precinct_of(world.voter.user_id) == 2
+    record = DBService.execute(
+        text(
+            "SELECT zip_at_start, precinct_id FROM election_eligibility "
+            "WHERE election_id = 1 AND user_id = :user_id"
+        ).bindparams(user_id=world.voter.user_id)
+    ).one()
+    assert tuple(record) == ("52242", 1)
+    assert (
+        page_data(get("/account_settings", world.voter)[1])["account"]["address"]
+        == "9 Oak St"
+    )
+
+
+def test_profile_account_update_accepts_contact_fields_only(world: World) -> None:
+    status, body = get("/account_settings?edit=account", world.voter)
+    assert status == HTTPStatus.OK
+    editor = page_data(body)
+    assert set(editor["account"]) == {"email", "phone", "carrier"}
+    assert editor["current_account"]["email"] == "voter@example.test"
+    assert editor["current_account"]["name"] == "Voter voter"
+    status, headers, _ = post(
+        "/users/update",
+        world.voter,
+        "/account_settings",
+        section="account",
+        password=PASSWORD,
+        email="updated@example.test",
+        phone="3195550131",
+        carrier="Other",
+    )
+    assert status == HTTPStatus.SEE_OTHER
+    assert headers["Location"] == "/account_settings"
+    profile = page_data(get("/account_settings", world.voter)[1])["account"]
+    assert profile["email"] == "updated@example.test"
+    assert profile["phone"] == "3195550131"
+    status, _, rejected = post(
+        "/users/update",
+        world.voter,
+        "/account_settings",
+        section="account",
+        password="wrong password",
+        email="attempted@example.test",
+    )
+    assert status == HTTPStatus.UNAUTHORIZED
+    rejected_data = page_data(rejected)
+    assert rejected_data["current_account"]["email"] == "updated@example.test"
+    assert rejected_data["account"]["email"] == "attempted@example.test"
+
+    for field, value in (
+        ("name", "Changed name"),
+        ("dob", "2000-01-01"),
+        ("address", "9 Oak St"),
+    ):
+        status, _, _ = post(
+            "/users/update",
+            world.voter,
+            "/account_settings",
+            section="account",
+            password=PASSWORD,
+            **{field: value},
+        )
+        assert status == HTTPStatus.BAD_REQUEST
+    assert page_data(get("/account_settings", world.voter)[1])["account"] == profile
+
+
+def test_profile_password_change_requires_matching_confirmation(world: World) -> None:
+    status, page = get("/account_settings?edit=password", world.voter)
+    assert status == HTTPStatus.OK
+    assert page_data(page)["account"] == {}
+    new_password = "different-demo-password"
+    status, _, body = post(
+        "/users/update",
+        world.voter,
+        "/account_settings",
+        section="password",
+        password=PASSWORD,
+        new_password=new_password,
+        confirm_password="wrong confirmation",
+    )
+    assert status == HTTPStatus.BAD_REQUEST
+    assert new_password not in body
+    assert "new_password" in page_data(body)["errors"]
+    status, headers, _ = post(
+        "/users/update",
+        world.voter,
+        "/account_settings",
+        section="password",
+        password=PASSWORD,
+        new_password=new_password,
+        confirm_password=new_password,
+    )
+    assert status == HTTPStatus.SEE_OTHER
+    assert headers["Location"] == "/login_form.html"
+    assert get("/account_settings", world.voter)[0] == HTTPStatus.UNAUTHORIZED
+    user = User.get_by_id(world.voter.user_id)
+    assert user is not None and user.password_matches(new_password)
+    assert not user.password_matches(PASSWORD)
 
 
 def test_poll_manager_address_never_changes_their_precinct(world: World) -> None:

@@ -81,6 +81,9 @@ def _is_open(ballot: Ballot, election: Election, now: datetime) -> bool:
 def _ui_content(
     election: Election, precinct: Precinct, ballot: Ballot
 ) -> dict[str, Any]:
+    races = getRaces(ballot)
+    if not races:
+        raise VotingError(UNAVAILABLE, HTTPStatus.CONFLICT)
     return {
         "election_name": election.name,
         "precinct_name": precinct.precinct_name,
@@ -89,11 +92,17 @@ def _ui_content(
                 "race_id": race.race_id,
                 "name": race.name,
                 "candidates": [
-                    {"candidate_id": c.candidate_id, "name": c.name}
-                    for c in race.candidates
+                    {
+                        "candidate_id": candidate.candidate_id,
+                        "name": candidate.name,
+                        "party_affiliation": candidate.party_affiliation,
+                        "biography": candidate.biography,
+                        "platform_summary": candidate.platform_summary,
+                    }
+                    for candidate in race.candidates
                 ],
             }
-            for race in getRaces(ballot)
+            for race in races
         ],
     }
 
@@ -151,7 +160,7 @@ def open_ballot(user_id: int, election_id: int) -> OpenBallot:
     try:
         election, precinct = guards.read_pair(election_id, precinct_id)
         ballot = getBallot(election_id, precinct_id)
-    except (guards.BallotError, ValueError):
+    except ValueError:
         raise VotingError(UNAVAILABLE, HTTPStatus.CONFLICT) from None
     if not _is_open(ballot, election, guards.database_utc_now()):
         raise VotingError(UNAVAILABLE, HTTPStatus.CONFLICT)
@@ -202,9 +211,9 @@ def cast_vote(user_id: int, election_id: int, form: Mapping[str, object]) -> Non
     snapshot_started()
     with DBService.transaction():
         precinct_id = _eligibility(user_id, election_id)
-        election, precinct = guards.lock_pair(election_id, precinct_id)
         try:
-            ballot = getBallot(election_id, precinct_id)
+            election, precinct = guards.lock_pair(election_id, precinct_id)
+            ballot = getBallot(election_id, precinct_id, lock=True)
         except ValueError:
             raise VotingError(UNAVAILABLE, HTTPStatus.CONFLICT) from None
         if not _is_open(ballot, election, guards.database_utc_now()):
