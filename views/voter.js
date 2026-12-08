@@ -88,6 +88,7 @@ screens["vote-review"] = (d) => {
     ["Race", "Selection"],
     d.choices.map((item) => [e(item.race), e(item.choice)]),
   );
+  $("[data-print-summary]").addEventListener("click", () => window.print());
   const f = $("main form");
   fillForm(f, d.hidden);
   const root = $("[data-selections]");

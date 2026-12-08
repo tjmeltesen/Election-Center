@@ -760,7 +760,9 @@ dialog p {
   .skip-link,
   .button,
   .back,
-  .notice {
+  .notice,
+  .ballot-review .steps,
+  .ballot-review form {
     display: none !important;
   }
   .layout {
