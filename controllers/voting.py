@@ -1,8 +1,8 @@
 """UC05 controllers: a Voter opens, reviews, and casts their precinct ballot.
 
-Selections appear only on the voter's own review page before casting. The
-cast response is a redirect to a page that says only that the vote was
-recorded (UC05-FR02). Every page is sent with Cache-Control: no-store.
+Selections appear only on the voter's ballot editor and review page before
+casting. The cast response redirects to a generic receipt (UC05-FR02).
+Every page is sent with Cache-Control: no-store.
 """
 
 from __future__ import annotations
@@ -62,15 +62,28 @@ def _positive(value: object) -> int:
     return int(text)
 
 
-def _ballot_url(election_id: int) -> str:
-    return "/vote/ballot?" + urlencode({"election_id": election_id})
-
-
 def _hidden(session_token: str | None, election_id: int) -> dict[str, str | int]:
     return {
         "csrf_token": generate_csrf_token(session_token, CSRF_SCOPE),
         "election_id": election_id,
     }
+
+
+def _ballot_page(
+    content: dict[str, Any],
+    session_token: str | None,
+    election_id: int,
+    selections: dict[str, int | str] | None = None,
+) -> Response:
+    return _page(
+        "vote-ballot",
+        "My ballot",
+        snapshot=public_data(content),
+        hidden=_hidden(session_token, election_id),
+        race_prefix=RACE_PREFIX,
+        abstain=ABSTAIN,
+        selections=selections or {},
+    )
 
 
 def vote_home(session_token: str | None = None) -> Response:
@@ -92,20 +105,14 @@ def vote_ballot(election_id: str = "", session_token: str | None = None) -> Resp
         ballot = votingService.open_ballot(user_id, identifier)
     except VotingError as error:
         return _problem(error)
-    return _page(
-        "vote-ballot",
-        "My ballot",
-        snapshot=public_data(ballot.content),
-        hidden=_hidden(session_token, identifier),
-        race_prefix=RACE_PREFIX,
-        abstain=ABSTAIN,
-    )
+    return _ballot_page(ballot.content, session_token, identifier)
 
 
 def vote_review(
     session_token: str | None = None,
     csrf_token: str = "",
     election_id: str = "",
+    change_choices: str = "",
     **form: object,
 ) -> Response:
     if not validate_csrf_token(session_token, CSRF_SCOPE, csrf_token):
@@ -122,26 +129,30 @@ def vote_review(
     except VotingError as error:
         return _problem(error)
     content = ballot.content
-    names = {
-        candidate["candidate_id"]: candidate["name"]
-        for race in content["races"]
-        for candidate in race["candidates"]
-    }
-    choices = [
-        {
-            "race": race["name"],
-            "choice": (
-                "Left blank"
-                if selections[race["race_id"]] is None
-                else names[selections[race["race_id"]]]
-            ),
-        }
-        for race in content["races"]
-    ]
     fields = {
         f"{RACE_PREFIX}{race_id}": ABSTAIN if candidate_id is None else candidate_id
         for race_id, candidate_id in selections.items()
     }
+    if change_choices == "1":
+        return _ballot_page(content, session_token, identifier, fields)
+
+    candidates = {
+        candidate["candidate_id"]: candidate
+        for race in content["races"]
+        for candidate in race["candidates"]
+    }
+    choices = []
+    for race in content["races"]:
+        candidate = candidates.get(selections[race["race_id"]])
+        choices.append(
+            {
+                "race": race["name"],
+                "choice": candidate["name"] if candidate else "Left blank",
+                "party_affiliation": (
+                    candidate["party_affiliation"] if candidate else None
+                ),
+            }
+        )
     return _page(
         "vote-review",
         "Review your ballot",
@@ -150,7 +161,6 @@ def vote_review(
         choices=choices,
         hidden=_hidden(session_token, identifier),
         selections=fields,
-        back_url=_ballot_url(identifier),
     )
 
 

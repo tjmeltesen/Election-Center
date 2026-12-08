@@ -37,6 +37,7 @@ screens["vote-ballot"] = (d) => {
       const input = $("input", row);
       input.name = d.race_prefix + race.race_id;
       input.value = candidate.candidate_id;
+      input.checked = String(d.selections?.[input.name]) === input.value;
       text("[data-candidate-name]", candidate.name, row);
       if (candidate.candidate_id !== d.abstain) {
         text("[data-candidate-party]", candidate.party_affiliation, row);
@@ -86,7 +87,10 @@ screens["vote-review"] = (d) => {
   table(
     "records",
     ["Race", "Selection"],
-    d.choices.map((item) => [e(item.race), e(item.choice)]),
+    d.choices.map(({ race, choice, party_affiliation }) => [
+      e(race),
+      e(choice) + (party_affiliation ? ` ${pill(party_affiliation)}` : ""),
+    ]),
   );
   $("[data-print-summary]").addEventListener("click", () => window.print());
   const f = $("main form");
@@ -100,7 +104,6 @@ screens["vote-review"] = (d) => {
     input.value = value;
     root.append(input);
   });
-  setLink("main form .actions a", d.back_url, "Change choices");
 };
 screens["vote-done"] = () => {};
 screens["vote-problem"] = (d) => {
