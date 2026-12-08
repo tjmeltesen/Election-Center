@@ -72,6 +72,7 @@ def test_invalid_account_fields_are_rejected() -> None:
         dob="2999-01-01",
         address="123 Main Street",
         zip_code="501",
+        zip_plus4="12x4",
         role_name="Clerk",
     )
     with pytest.raises(AccountCreationValidationError) as failure:
@@ -82,6 +83,7 @@ def test_invalid_account_fields_are_rejected() -> None:
         "carrier",
         "dob",
         "zip_code",
+        "zip_plus4",
         "role_name",
     } <= set(failure.value.errors)
     assert _totals() == before

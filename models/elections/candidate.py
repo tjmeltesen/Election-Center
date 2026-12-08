@@ -143,7 +143,7 @@ class Candidate(SQLModel, table=True):
             return record.name
 
     @classmethod
-    def list_for_race(cls, race_id: int) -> list[Self]:
+    def list_for_race_id(cls, race_id: int) -> list[Self]:
         """Return all candidates in race display order, breaking ties by ID."""
         from models.elections.guards import positive_id
 
@@ -154,6 +154,10 @@ class Candidate(SQLModel, table=True):
                 .order_by(col(cls.display_order), col(cls.candidate_id))
             ).all()
         )
+
+    @classmethod
+    def list_for_race(cls, race: Race) -> list[Self]:
+        return cls.list_for_race_id(race.race_id)
 
     @classmethod
     def _require_by_id(cls, candidate_id: int, *, lock: bool = False) -> Self:

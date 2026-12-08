@@ -55,6 +55,9 @@ def ballot(world: World) -> World:
             "(1, 1, 'Mayor', 0), (2, 1, 'Council', 1)",
             "INSERT INTO candidate (candidate_id, race_id, name, display_order) VALUES "
             "(1, 1, 'Ada', 0), (2, 1, 'Grace', 1), (3, 2, 'Kim', 0), (4, 2, 'Lee', 1)",
+            "UPDATE candidate SET party_affiliation = 'Independent', "
+            "biography = 'Local teacher', platform_summary = 'Expand library hours' "
+            "WHERE candidate_id = 1",
             "INSERT INTO race_applicability VALUES (1, 1, 1), (1, 1, 2), (1, 2, 1)",
         ):
             db.exec(text(sql))
@@ -89,8 +92,17 @@ def test_voter_sees_every_race_and_candidate_on_their_ballot(ballot: World) -> N
         assert name in body
     from support.http import page_data
 
-    assert len(page_data(body)["snapshot"]["races"]) == 2
-    assert page_data(body)["abstain"] == "abstain"
+    data = page_data(body)
+    races = data["snapshot"]["races"]
+    assert len(races) == 2
+    assert races[0]["candidates"][0] == {
+        "candidate_id": ADA,
+        "name": "Ada",
+        "party_affiliation": "Independent",
+        "biography": "Local teacher",
+        "platform_summary": "Expand library hours",
+    }
+    assert data["abstain"] == "abstain"
     status, body = get("/vote/ballot?election_id=1", ballot.neighbor)
     assert "Mayor" in body and "Council" not in body
 
@@ -157,6 +169,16 @@ def test_voter_cannot_vote_in_races_outside_their_precinct(ballot: World) -> Non
     status, _, _ = cast(ballot, ballot.neighbor, race_1="1")
     assert status == HTTPStatus.SEE_OTHER
     assert counts() == {ADA: 1, GRACE: 0, KIM: 0, LEE: 0}
+
+
+def test_ballot_without_precinct_races_cannot_be_cast(ballot: World) -> None:
+    fields = ballot_form(ballot)
+    DBService.execute(text("DELETE FROM race_applicability WHERE precinct_id = 1"))
+
+    assert get("/vote/ballot?election_id=1", ballot.voter)[0] == HTTPStatus.CONFLICT
+    status, _, _ = post("/vote/cast", ballot.voter, "/vote", **fields)
+    assert status == HTTPStatus.CONFLICT
+    assert set(counts().values()) == {0}
 
 
 def test_nothing_links_a_voter_to_a_selection(ballot: World) -> None:

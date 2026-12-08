@@ -108,8 +108,8 @@ def logout(
     headers = {
         "Set-Cookie": session_service.cookie_header("session_token", "", 0),
     }
-    response = page_response("sign-in", status=HTTPStatus.FOUND)
-    response.location = "/login_form.html"
+    response = page_response("landing", status=HTTPStatus.FOUND)
+    response.location = "/"
     response.headers = {**(response.headers or {}), **headers}
     response.cookies = [session_service.cookie_header("password_setup_token", "", 0)]
     return response

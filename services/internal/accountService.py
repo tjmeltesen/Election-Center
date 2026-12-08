@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from models.auditing.audit import Audit
 from models.auditing.audit_action import AuditAction
 from models.dbservice import DBService
+from models.precincts import assign_voter
 from models.users.account import ACCOUNT_MANAGER_ROLES, Account
 from models.users.address import Address
 from models.users.role import Role
@@ -53,14 +54,18 @@ def create_account(
 ) -> AccountCreationResult:
     """Authorize and provision normalized form fields through the atomic models."""
     # Even direct service calls must authenticate before doing provisioning work.
-    Audit.resolve_actor(session_token, allowed_roles=ACCOUNT_MANAGER_ROLES)
+    actor_user_id = Audit.resolve_actor(
+        session_token, allowed_roles=ACCOUNT_MANAGER_ROLES
+    )
     try:
         normalized_account = validate_creation(data)
     except ValueError as error:
         raise AccountCreationValidationError(error.args[0]) from None
     temporary_password = secrets.token_urlsafe(24)
     password_hash = User.hash_for_storage(temporary_password)
-    user_id = _save_created_account(normalized_account, session_token, password_hash)
+    user_id = _save_created_account(
+        normalized_account, session_token, password_hash, actor_user_id=actor_user_id
+    )
     outcome = _send_creation_notification(
         user_id, normalized_account["email"], password_hash, temporary_password
     )
@@ -68,7 +73,11 @@ def create_account(
 
 
 def _save_created_account(
-    account_input: Mapping[str, str], session_token: str | None, password_hash: str
+    account_input: Mapping[str, str],
+    session_token: str | None,
+    password_hash: str,
+    *,
+    actor_user_id: int,
 ) -> int:
     """Persist the account graph and translate only known duplicate violations."""
     try:
@@ -98,7 +107,10 @@ def _save_created_account(
                 user_id=account.user_id,
                 street=account_input["address"],
                 zip_code=account_input["zip_code"],
+                zip_plus4=account_input["zip_plus4"] or None,
             )
+            if role.role_name == "Voter":
+                assign_voter(account.user_id, actor_user_id=actor_user_id)
     except IntegrityError as error:
         match = _DUPLICATE_KEY.search(str(error.orig))
         field = match.group(1).rsplit(".", 1)[-1] if match else ""

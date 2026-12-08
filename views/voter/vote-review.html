@@ -107,10 +107,8 @@
             </div>
           </div>
         </header>
-        <ol class="steps" aria-label="Ballot progress">
-          <li><span>1</span>U.S. Representative</li>
-          <li><span>2</span>County Supervisor</li>
-          <li aria-current="step"><span>3</span>Review</li>
+        <ol class="steps" aria-label="Ballot progress" data-review-steps>
+          <li aria-current="step"><span></span>Review</li>
         </ol>
         <section class="panel">
           <header class="panel-head">
@@ -122,14 +120,13 @@
             class="table-wrap"
             tabindex="0"
             role="region"
-            aria-label="Race, Selection, Action"
+            aria-label="Race and selection"
           >
             <table data-table="records">
               <thead>
                 <tr>
                   <th scope="col">Race</th>
                   <th scope="col">Selection</th>
-                  <th scope="col">Action</th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -141,7 +138,7 @@
           <input name="csrf_token" type="hidden" /><input
             name="election_id"
             type="hidden"
-          /><input name="revision" type="hidden" />
+          />
           <div data-selections=""></div>
           <p>
             Check your choices carefully. You can cast only once, and your vote

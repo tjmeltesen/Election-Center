@@ -10,23 +10,30 @@ from services.external.messaging.components.base import Carrier
 from services.security.hashing import generate_csrf_token
 from services.security.session import get_session
 
+PROFILE_EDIT_FIELDS = {
+    "account": ("email", "phone", "carrier"),
+    "address": ("address", "zip_code", "zip_plus4"),
+    "password": ("new_password", "confirm_password"),
+}
+
 
 @dataclass
 class AccountUpdateInput:
-    name: str = ""
     email: str = ""
     phone: str = ""
     carrier: str = ""
-    dob: str = ""
     address: str = ""
     zip_code: str = ""
     zip_plus4: str = ""
     password: str = field(default="", repr=False)
+    new_password: str = field(default="", repr=False)
+    confirm_password: str = field(default="", repr=False)
 
 
 @dataclass
 class AccountUpdateView:
     session_token: str
+    section: str = ""
     account: AccountUpdateInput | None = None
     errors: dict[str, str] = field(default_factory=dict)
 
@@ -34,33 +41,54 @@ class AccountUpdateView:
         actor = get_session(self.session_token)
         if actor is None:
             return message_response("Sign in to continue.", HTTPStatus.UNAUTHORIZED)
-        account = Account.get_by_id(
-            actor["user_id"], include_address=self.account is None
-        )
+        include_address = self.section in ("", "address")
+        account = Account.get_by_id(actor["user_id"], include_address=include_address)
         if account is None or account.user is None:
             return message_response("Account not found.", HTTPStatus.NOT_FOUND)
+        address = account.address if include_address else None
+        current_address = {
+            "address": (address.street or "") if address else "",
+            "zip_code": (address.zip_code or "") if address else "",
+            "zip_plus4": (address.zip_plus4 or "") if address else "",
+        }
+        current_account = {
+            name: str(getattr(account.user, name) or "")
+            for name in ("name", "email", "phone", "carrier", "dob")
+        }
         if self.account is None:
-            user, address = account.user, account.address
-            values = {
-                name: str(getattr(user, name) or "")
-                for name in ("name", "email", "phone", "carrier", "dob")
-            }
-            values.update(
-                address=(address.street or "") if address else "",
-                zip_code=(address.zip_code or "") if address else "",
-                zip_plus4=(address.zip_plus4 or "") if address else "",
-            )
+            values = current_account
         else:
             values = {
                 key: value
                 for key, value in asdict(self.account).items()
-                if key != "password"
+                if key not in {"password", "new_password", "confirm_password"}
             }
+        if not self.section:
+            return page_response(
+                "AccountProfileView",
+                {"role": actor["role_name"], "account": {**values, **current_address}},
+                status=status,
+            )
         return page_response(
             "AccountUpdateView",
             {
                 "role": actor["role_name"],
-                "account": values,
+                "section": self.section,
+                "account": {
+                    key: values.get(key, "")
+                    for key in PROFILE_EDIT_FIELDS[self.section]
+                    if self.section != "password"
+                },
+                **(
+                    {"current_address": current_address}
+                    if self.section == "address"
+                    else {}
+                ),
+                **(
+                    {"current_account": current_account}
+                    if self.section == "account"
+                    else {}
+                ),
                 "errors": self.errors,
                 "carriers": sorted(Carrier.__members__),
                 "csrf_token": generate_csrf_token(

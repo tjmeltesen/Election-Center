@@ -17,7 +17,7 @@ MODEL_FIELDS = {
     "Race": "race_id election_id name office_name constituency_id term_length_years unopposed",
     "Candidate": (
         "candidate_id race_id name party_affiliation biography "
-        "platform_summary display_order vote_count"
+        "platform_summary display_order"
     ),
     "State": "state_id state_code state_name",
     "County": "county_id state_id county_name",
@@ -106,6 +106,7 @@ def view_response(view: Any, status: HTTPStatus | None = HTTPStatus.OK) -> Respo
             "dob",
             "address",
             "zip_code",
+            "zip_plus4",
             "role_name",
         }
         data["account"] = {

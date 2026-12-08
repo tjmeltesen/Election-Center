@@ -70,8 +70,7 @@ def test_poll_manager_sees_pending_requests() -> None:
     assert b"Alice North" in body and b"Quinn Voter" in body
     data = page_data(body)
     assert all(
-        account["account_status"] == "Pending"
-        for account in data["result"]["accounts"]
+        account["account_status"] == "Pending" for account in data["result"]["accounts"]
     )
     assert not data["precinct_csrf_token"]
 

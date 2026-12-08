@@ -8,11 +8,11 @@ recorded (UC05-FR02). Every page is sent with Cache-Control: no-store.
 from __future__ import annotations
 
 from http import HTTPStatus
-from urllib.parse import urlencode
 from typing import Any
+from urllib.parse import urlencode
 
-from controllers.base.rendering import page_response
 from controllers.base.presentation import public_data
+from controllers.base.rendering import page_response
 from controllers.base.response import Response
 from services.internal import votingService
 from services.internal.votingService import ABSTAIN, RACE_PREFIX, VotingError
