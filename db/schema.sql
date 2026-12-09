@@ -402,3 +402,34 @@ CREATE TABLE IF NOT EXISTS election_participation (
     FOREIGN KEY (user_id) REFERENCES account(user_id)
         ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
+
+-- -----------------------------------------------------
+-- UC14: per-precinct tallies and Poll Manager declarations
+-- -----------------------------------------------------
+-- Votes per candidate at each precinct. Like candidate.vote_count, rows hold
+-- counts only; nothing links a voter to a selection (UC13.6).
+CREATE TABLE IF NOT EXISTS precinct_tally (
+    election_id  INT NOT NULL,
+    precinct_id  INT NOT NULL,
+    candidate_id INT NOT NULL,
+    vote_count   INT NOT NULL DEFAULT 0 CHECK (vote_count >= 0),
+    PRIMARY KEY (election_id, precinct_id, candidate_id),
+    INDEX (candidate_id),
+    FOREIGN KEY (election_id, precinct_id)
+        REFERENCES election_precinct(election_id, precinct_id) ON DELETE CASCADE,
+    FOREIGN KEY (candidate_id) REFERENCES candidate(candidate_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- One declaration per participating precinct once polling has closed.
+CREATE TABLE IF NOT EXISTS precinct_declaration (
+    election_id         INT         NOT NULL,
+    precinct_id         INT         NOT NULL,
+    declared_by_user_id INT         NULL,
+    declared_at         DATETIME(6) NOT NULL,
+    PRIMARY KEY (election_id, precinct_id),
+    INDEX (declared_by_user_id),
+    FOREIGN KEY (election_id, precinct_id)
+        REFERENCES election_precinct(election_id, precinct_id) ON DELETE CASCADE,
+    FOREIGN KEY (declared_by_user_id) REFERENCES account(user_id)
+        ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB;

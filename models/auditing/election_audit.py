@@ -22,6 +22,7 @@ ELECTION_AUDIT_ACTIONS = frozenset(
         AuditAction.CANDIDATE_CREATED,
         AuditAction.CANDIDATE_UPDATED,
         AuditAction.CANDIDATE_DELETED,
+        AuditAction.RACE_RESULTS_RELEASED,
     }
 )
 ELECTION_SUMMARY_LIMIT = 1000

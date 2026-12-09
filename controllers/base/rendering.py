@@ -18,6 +18,7 @@ PAGE_VIEWS = {
     "help": "all/help.html",
     "voting-guide": "all/voting-guide.html",
     "election-results": "all/results.html",
+    "precinct-declaration": "manager/declare.html",
     "RecoveryRequestView": "all/recover.html",
     "CodeConfirmationView": "all/recover-verify.html",
     "NewPasswordView": "all/recover-reset.html",

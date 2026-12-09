@@ -23,7 +23,6 @@ RELEASE_PATH = "/elections/races/release"
 
 def race_release_form(race_id: str = "", session_token: str | None = None) -> Response:
     # admins only
-    print(f"race id: {race_id}")
     role = _current_role(session_token)
     denial = check_permission(role, ELECTION_MANAGE_ROLES)
     if denial is not None:
@@ -74,7 +73,7 @@ def release_race(
     race = electionService.get_race(race_id)
     if race is None:
         return message_response("This race no longer exists.", HTTPStatus.NOT_FOUND)
-    blocked = electionService.release_blocker(race_id)
+    blocked = electionService.claim_race_release(race_id, session_token)
     if blocked:
         return message_response(blocked, HTTPStatus.CONFLICT)
     candidates = electionService.list_candidates(race_id)
@@ -96,7 +95,10 @@ def release_race(
             subject="Election Results",
             body=f"Results for the {race.name} race:\n\n{result}",
         )
-        GmailService().send_email(email)
+        try:
+            GmailService().send_email(email)
+        except Exception:
+            logger.exception("Election results email failed: race_id=%s", race_id)
 
     return ElectionResultView(role, "races", race.name, "released").render()
 

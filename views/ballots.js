@@ -160,3 +160,65 @@ document.addEventListener("submit", async (event) => {
     if (button) button.disabled = false;
   }
 });
+
+// UC14: a Poll Manager reviews and declares their precinct after polls close.
+screens["precinct-declaration"] = (d) => {
+  if (!d.detail) {
+    visible("[data-declare-list]", true);
+    table(
+      "declarations",
+      ["Election", "Precinct", "Declaration", "Action"],
+      d.precincts.map((row) => {
+        const style =
+          row.status === "Declared"
+            ? "green"
+            : row.status === "Awaiting declaration"
+              ? "amber"
+              : "";
+        const action =
+          row.status === "Polling not closed"
+            ? "—"
+            : link(
+                row.status === "Declared" ? "View counts" : "Review and declare",
+                url("/results/declare", {
+                  election_id: row.election_id,
+                  precinct_id: row.precinct_id,
+                }),
+              );
+        return [
+          `<strong>${e(row.election)}</strong><small>Polling ends ${e(dateTime(row.end_date))}</small>`,
+          e(row.precinct),
+          pill(row.status, style),
+          action,
+        ];
+      }),
+    );
+    return;
+  }
+  const detail = d.detail;
+  title(
+    `${detail.precinct} · ${detail.election}`,
+    detail.declared_at
+      ? `Declared ${dateTime(detail.declared_at)}`
+      : `Polling ended ${dateTime(detail.end_date)}`,
+  );
+  visible("[data-declare-back]", true);
+  visible("[data-no-races]", detail.races.length === 0);
+  const root = $("[data-declare-races]");
+  detail.races.forEach((race, index) => {
+    const panel = $("#declare-race-template").content.firstElementChild.cloneNode(true);
+    const tableName = `declare-race-${index}`;
+    text("h2", race.name, panel);
+    $(".table-wrap", panel).setAttribute("aria-label", race.name);
+    $("table", panel).dataset.table = tableName;
+    $("[data-empty]", panel).dataset.empty = tableName;
+    root.append(panel);
+    table(
+      tableName,
+      ["Candidate", "Precinct votes"],
+      race.candidates.map(({ name, votes }) => [e(name), e(votes)]),
+    );
+  });
+  visible("[data-declare-form]", Boolean(d.form));
+  if (d.form) fillForm("[data-declare-form] form", d.form);
+};
