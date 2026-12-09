@@ -81,14 +81,15 @@ def create_database(
                 raise
     for statement in statements:
         connection.exec_driver_sql(statement)
-    upgrade_schema(connection)
+    upgrade_schema(connection, schema=database)
 
 
-def upgrade_schema(connection: Connection) -> None:
+def upgrade_schema(connection: Connection, *, schema: str | None = None) -> None:
     """Upgrade existing tables; stop the website before running initialization."""
+    inspector = inspect(connection)
     columns = {
         column["name"]
-        for column in inspect(connection).get_columns("election_eligibility")
+        for column in inspector.get_columns("election_eligibility", schema=schema)
     }
     if "precinct_id" not in columns:
         connection.exec_driver_sql(
@@ -98,7 +99,7 @@ def upgrade_schema(connection: Connection) -> None:
             "ADD FOREIGN KEY (precinct_id) REFERENCES precinct(precinct_id) "
             "ON DELETE RESTRICT ON UPDATE CASCADE"
         )
-    if inspect(connection).has_table("precinct_constituency"):
+    if inspector.has_table("precinct_constituency", schema=schema):
         rows = connection.exec_driver_sql(
             "SELECT links.precinct_id, p.city_id, p.constituency_id, "
             "links.constituency_id, c.city_id "
@@ -130,7 +131,8 @@ def upgrade_schema(connection: Connection) -> None:
         )
         connection.exec_driver_sql("DROP TABLE precinct_constituency")
     ballot_columns = {
-        column["name"]: column for column in inspect(connection).get_columns("ballot")
+        column["name"]: column
+        for column in inspector.get_columns("ballot", schema=schema)
     }
     if "snapshot" in ballot_columns and not ballot_columns["snapshot"]["nullable"]:
         # Keep historical snapshots while allowing the current snapshot-free model.

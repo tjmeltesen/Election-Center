@@ -40,6 +40,29 @@ if TYPE_CHECKING:
 
 ACCOUNT_PAGE_SIZE = 25
 ACCOUNT_MANAGER_ROLES = ("Administrator", "Poll Manager")
+# Poll Managers manage Voter accounts only; Admin and Manager IDs are Admin-only.
+POLL_MANAGER_MANAGED_ROLES = frozenset({"Voter"})
+PRIVILEGED_ACCOUNT_DENIED = "Only an Administrator can create or manage Administrator and Poll Manager accounts."
+
+
+def require_account_authority(actor_user_id: int, *target_roles: str) -> None:
+    """Allow Administrators any role; limit Poll Managers to Voter accounts.
+
+    Raises PermissionError when the actor is not an Administrator and any
+    target role (the account's current or requested role) is privileged.
+    """
+    actor_role = DBService.execute(
+        select(col(Role.role_name))
+        .select_from(Account)
+        .join(Role, col(Role.role_id) == col(Account.role_id))
+        .where(col(Account.user_id) == actor_user_id)
+    ).first()
+    if actor_role == "Administrator":
+        return
+    if actor_role == "Poll Manager" and set(target_roles) <= POLL_MANAGER_MANAGED_ROLES:
+        return
+    raise PermissionError(PRIVILEGED_ACCOUNT_DENIED)
+
 
 _LOCKOUT_MINUTES = int(os.getenv("LOCKOUT_MINUTES", "15"))
 _MAX_FAILED_ATTEMPTS = int(os.getenv("MAX_FAILED_ATTEMPTS", "3"))
@@ -203,6 +226,8 @@ class Account(SQLModel, table=True):
                 raise PermissionError(
                     "An administrator session is required to create privileged accounts"
                 )
+            if actor is not None:
+                require_account_authority(actor, role.role_name)
             if documents is not None and (
                 len(documents) != 2
                 or role.role_name != "Voter"
@@ -330,6 +355,7 @@ class Account(SQLModel, table=True):
                 role = candidate_role
             if role.role_name not in ALLOWED_ROLES:
                 raise ValueError("Select exactly one supported role.")
+            require_account_authority(actor, previous.role.role_name, role.role_name)
             status = supplied.get("account_status", previous.account_status)
             require_setup = supplied.get(
                 "must_change_password", previous.must_change_password

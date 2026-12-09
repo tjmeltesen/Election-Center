@@ -140,21 +140,69 @@ def test_other_callers_cannot_create_accounts() -> None:
     )
 
 
-def test_poll_manager_can_create_accounts_and_change_roles_or_status() -> None:
+def test_poll_manager_can_create_and_manage_voter_accounts() -> None:
     with mock.patch.object(GmailService, "send_email"):
         assert creation.create_account(
             _profile("Voter", "poll-created@example.com", "3195551998"), POLL_TOKEN
-        )
-        assert (
-            _change("guarded-voter@example.com", "role", "Poll Manager", POLL_TOKEN)[0]
-            == 200
         )
         assert (
             _change("guarded-voter@example.com", "status", "Suspended", POLL_TOKEN)[0]
             == 200
         )
     saved = _user("guarded-voter@example.com")
-    assert saved.role_name == "Poll Manager" and saved.account_status == "Suspended"
+    assert saved.role_name == "Voter" and saved.account_status == "Suspended"
+
+
+@pytest.mark.parametrize("role", ["Administrator", "Poll Manager"])
+def test_poll_manager_cannot_create_privileged_accounts(role: str) -> None:
+    before = _totals()
+    with mock.patch.object(GmailService, "send_email") as sender:
+        with pytest.raises(PermissionError, match="Only an Administrator"):
+            creation.create_account(
+                _profile(role, "escalated@example.com", "3195551997"), POLL_TOKEN
+            )
+        status, _, body = simulate_request(
+            "POST",
+            "/users/create",
+            {
+                **_profile(role, "escalated@example.com", "3195551997"),
+                "csrf_token": generate_csrf_token(POLL_TOKEN, "/users/create"),
+            },
+            cookie=f"session_token={POLL_TOKEN}",
+        )
+    assert status == 403 and b"Only an Administrator" in body
+    assert not sender.called
+    assert _totals() == before
+
+
+@pytest.mark.parametrize("role", ["Administrator", "Poll Manager"])
+def test_poll_manager_cannot_promote_a_voter(role: str) -> None:
+    with mock.patch.object(GmailService, "send_email") as sender:
+        status, _, _ = _change("guarded-voter@example.com", "role", role, POLL_TOKEN)
+    assert status == 403 and not sender.called
+    assert _user("guarded-voter@example.com").role_name == "Voter"
+
+
+def test_poll_manager_cannot_manage_privileged_accounts() -> None:
+    with mock.patch.object(GmailService, "send_email") as sender:
+        for email in ("listed-admin@example.com", "demote-admin@example.com"):
+            for action, value in (("role", "Voter"), ("status", "Suspended")):
+                status, _, _ = _change(email, action, value, POLL_TOKEN)
+                assert status == 403
+    assert not sender.called
+    for email in ("listed-admin@example.com", "demote-admin@example.com"):
+        saved = _user(email)
+        assert saved.role_name == "Administrator"
+        assert saved.account_status == "Approved"
+
+
+def test_poll_manager_cannot_resend_privileged_credentials() -> None:
+    with mock.patch.object(GmailService, "send_email"):
+        manager_id = _create("Poll Manager", "fresh-poll@example.com", "3195551996")
+        voter_id = _create("Voter", "fresh-voter@example.com", "3195551995")
+        with pytest.raises(PermissionError, match="Only an Administrator"):
+            creation.resend_credentials(manager_id, POLL_TOKEN)
+        assert creation.resend_credentials(voter_id, POLL_TOKEN).user_id == voter_id
 
 
 def test_poll_manager_cannot_change_own_role_or_status() -> None:

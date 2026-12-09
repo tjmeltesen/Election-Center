@@ -66,7 +66,9 @@ def geography_dashboard(
     # log a warning without the value they sent, then show a 400 with an error message
     level = level or "state"
     view = GeographyView(role=role, level=level)
-    if level == "precinct":
+    if notice == "record-deleted":
+        view.message = "Geography record deleted."
+    elif level == "precinct":
         view.message = NOTICES.get(notice, "")
     if level not in GEOGRAPHY_LEVELS:
         logger.warning(

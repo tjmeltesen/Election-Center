@@ -30,7 +30,8 @@ def election_results(
         col(Election.end_date) <= func.utc_timestamp(6),
         col(Election.election_status) == ELECTION_STATUS_DECLARED,
     )
-    if not election_id:
+
+    def results_list(status: HTTPStatus = HTTPStatus.OK, error: str = "") -> Response:
         elections = DBService.execute(
             select(Election.election_id, Election.name, Election.end_date)
             .where(released)
@@ -40,6 +41,7 @@ def election_results(
             "election-results",
             {
                 "role": role,
+                "errors": {"election": error} if error else {},
                 "elections": public_data(
                     [
                         {"election_id": identifier, "name": name, "end_date": ends}
@@ -47,13 +49,14 @@ def election_results(
                     ]
                 ),
             },
+            status=status,
         )
 
+    if not election_id:
+        return results_list()
     if not valid_record_id(election_id):
-        return page_response(
-            "message",
-            {"role": role, "message": "Select an election from the results list."},
-            status=HTTPStatus.BAD_REQUEST,
+        return results_list(
+            HTTPStatus.BAD_REQUEST, "Select an election from the results list."
         )
     rows = DBService.execute(
         select(Election, Race, Candidate)
@@ -69,10 +72,8 @@ def election_results(
         )
     ).all()
     if not rows:
-        return page_response(
-            "message",
-            {"role": role, "message": "Results are unavailable for this election."},
-            status=HTTPStatus.NOT_FOUND,
+        return results_list(
+            HTTPStatus.NOT_FOUND, "Results are unavailable for this election."
         )
 
     races: dict[int, tuple[str, list[dict[str, str | int]]]] = {}

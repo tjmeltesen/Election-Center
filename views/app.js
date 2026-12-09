@@ -283,7 +283,6 @@ screens.PasswordSetupView = (d) => {
 };
 screens.message = (d) => {
   title(d.title);
-  text("[data-result-message]", d.message);
 };
 for (const name of ["ElectionResultView", "GeographyResultView"])
   screens[name] = (d) => {
@@ -297,6 +296,120 @@ for (const name of ["ElectionResultView", "GeographyResultView"])
       "Back to records",
     );
   };
+
+const inlineWorkflowActions = new Set([
+  "/requests/decision",
+  "/users/create",
+  "/users/account/resend",
+  "/users/update",
+  "/elections/new",
+  "/elections/edit",
+  "/elections/delete",
+  "/elections/races/release",
+  "/geography/new",
+  "/geography/edit",
+  "/geography/delete",
+  "/results/declare",
+  "/vote/cast",
+]);
+
+document.addEventListener("submit", async (event) => {
+  if (event.defaultPrevented) return;
+  const form = event.target;
+  const submitter = event.submitter;
+  const action = new URL(
+    submitter?.getAttribute("formaction") || form.getAttribute("action") || location.href,
+    location.href,
+  );
+  const method = (submitter?.getAttribute("formmethod") || form.getAttribute("method") || "get").toLowerCase();
+  if (
+    method !== "post" || action.origin !== location.origin ||
+    !(inlineWorkflowActions.has(action.pathname) || action.pathname.startsWith("/precincts/"))
+  ) return;
+  event.preventDefault();
+  if (form.dataset.submitting) return;
+
+  const fields = new FormData(form);
+  if (submitter?.name) fields.append(submitter.name, submitter.value);
+  const buttons = $$('button[type="submit"]:enabled', form);
+  buttons.forEach((button) => { button.disabled = true; });
+  form.dataset.submitting = "true";
+  message("");
+  showErrors();
+  let finished = false;
+  try {
+    const response = await fetch(action, {
+      method: "POST",
+      body: new URLSearchParams(fields),
+      headers: { Accept: "application/json" },
+    });
+    if (response.redirected) {
+      finished = true;
+      location.assign(response.url);
+      return;
+    }
+
+    const { screen, data = {}, error } = await response.json();
+    if (screen === "request-review" && data.decision_open === false) {
+      finished = true;
+      visible("[data-review-decision]", false);
+      visible("[data-review-pending]", false);
+    }
+    if (!response.ok) {
+      if (data.blocked) form.hidden = true;
+      const token = form.elements.namedItem("csrf_token");
+      if (token && data.csrf_token) token.value = data.csrf_token;
+      const dialog = $("#confirm-profile-save", form);
+      if (dialog?.open && data.errors?.password) {
+        text("#profile-password-error", data.errors.password, dialog);
+        visible("#profile-password-error", true, dialog);
+        $("[name=password]", dialog).focus();
+        return;
+      }
+      if (dialog?.open) dialog.close();
+      showErrors(Object.keys(data.errors || {}).length ? data.errors : {
+        action: error || data.error || data.blocked || data.message || "Unable to complete this action.",
+      });
+      return;
+    }
+
+    if (screen === "AccountCreationResultView") {
+      finished = action.pathname === "/users/create";
+      if (finished) form.hidden = true;
+      accountCredentialNotice(data);
+    } else if (screen === "ElectionResultView" || screen === "GeographyResultView") {
+      if (data.outcome === "deleted") {
+        finished = true;
+        const election = screen === "ElectionResultView";
+        const list = new URL(election ? "/elections" : "/geography", location.origin);
+        if (document.referrer) {
+          const from = new URL(document.referrer);
+          if (from.origin === list.origin && from.pathname === list.pathname) list.search = from.search;
+        }
+        if (!election) list.searchParams.set("level", data.level);
+        list.searchParams.set("notice", election ? "deleted" : "record-deleted");
+        location.assign(list.pathname + list.search);
+        return;
+      }
+      finished = data.outcome === "added" || data.outcome === "released";
+      if (finished) form.hidden = true;
+      if (data.outcome === "released") text("[data-result-message]", "");
+      message(`${data.name} ${data.outcome}.`);
+    } else {
+      message(data.message);
+    }
+  } catch {
+    finished = true;
+    const dialog = $("#confirm-profile-save", form);
+    if (dialog?.open) dialog.close();
+    showErrors({ action: "Unable to confirm the result. Reload this page before trying again." });
+  } finally {
+    $$('input[type="password"]', form).forEach((input) => { input.value = ""; });
+    delete form.dataset.submitting;
+    if (!finished) buttons.forEach((button) => { button.disabled = false; });
+  }
+});
+
 document.addEventListener("DOMContentLoaded", async () => {
   try {
     const payload = JSON.parse($("#page-data").textContent);

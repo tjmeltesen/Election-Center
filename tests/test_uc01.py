@@ -238,6 +238,11 @@ def test_reviewer_saves_decision_and_notifies(
             email, decision, token, notes=reason, reviewer_user_id="999999"
         )
     assert response[0] == 200 and sender.call_count == 1
+    assert b'"screen": "request-review"' in response[2]
+    data = page_data(response[2])
+    assert data["message"] == f"Application {status.lower()}."
+    assert data["decision_open"] is False
+    assert "Set-Cookie" not in dict(response[1])
     assert len(notified) == 1 and notified[0].to == email
     assert status.lower() in notified[0].body.lower()
     assert not reason or reason in notified[0].body
@@ -289,6 +294,18 @@ def test_second_decision_keeps_the_original() -> None:
     assert _user("closed-applicant@example.com").account_status == "Approved"
     assert _audit_count(int(applicant.user_id or 0)) == before
     sender.assert_not_called()
+    request_id = _request_id("closed-applicant@example.com")
+    status, headers, body = simulate_request(
+        "GET",
+        f"/requests/review?request_id={request_id}",
+        cookie=f"session_token={POLL_TOKEN}",
+    )
+    assert status == 409 and b'"screen": "request-review"' in body
+    assert "Set-Cookie" not in dict(headers)
+    data = page_data(body)
+    assert data["role"] == "Poll Manager" and data["decision_open"] is False
+    assert "Only Pending Voter applications" in data["errors"]["review"]
+    assert "documents" not in data
 
 
 def test_anonymous_visitor_cannot_view_requests() -> None:
