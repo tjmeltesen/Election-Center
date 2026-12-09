@@ -12,6 +12,7 @@ from models.elections.candidate import Candidate
 from models.elections.manager_assignment import ManagerAssignment
 from models.elections.race import Race
 from models.elections.race_applicability import RaceApplicability
+from models.elections.results import PrecinctDeclaration, PrecinctTally
 from models.geographic.state import State
 from models.geographic.county import County
 from models.geographic.city import City

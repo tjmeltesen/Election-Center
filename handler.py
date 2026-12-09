@@ -20,6 +20,7 @@ from controllers.account_creation import (
 )
 from controllers.election_release import race_release_form, release_race
 from controllers.election_results import election_results
+from controllers.results_declaration import declaration_page, declare_submission
 from controllers.password_setup import password_setup_form, password_setup_submission
 from controllers.base.rendering import (
     VIEWS_PAGES,
@@ -116,6 +117,7 @@ GET_ROUTES: dict[str, Callable[..., Response | bytes]] = {
     "/help": help_controller,
     "/voting-guide": voting_guide_controller,
     "/results": election_results,
+    "/results/declare": declaration_page,
     "/home": home,
     "/": root_controller,
     "/recovery.html": recovery_controller,
@@ -189,6 +191,7 @@ POST_ROUTES: dict[str, Callable[..., Response]] = {
     "/precincts/manager/unassign": precinct_manager_unassign,
     "/vote/review": vote_review,
     "/vote/cast": vote_cast,
+    "/results/declare": declare_submission,
 }
 
 # Every route must declare public, password-setup, or role-restricted access.
@@ -218,6 +221,8 @@ ROUTE_PERMISSIONS: dict[str, set[str]] = {
     "/home": ALLOWED_ROLES,
     "/account_settings": ALLOWED_ROLES,
     "/results": ALLOWED_ROLES,
+    # UC14: managers declare their precinct; admins may declare any precinct.
+    "/results/declare": {"Administrator", "Poll Manager"},
     "/users/update": ALLOWED_ROLES,
     "/requests/review": {"Administrator", "Poll Manager"},
     "/requests/document": {"Administrator", "Poll Manager"},
@@ -237,7 +242,7 @@ ROUTE_PERMISSIONS: dict[str, set[str]] = {
     "/elections": {"Administrator", "Poll Manager"},
     "/elections/new": {"Administrator"},
     "/elections/edit": {"Administrator"},
-    "/elections/races/release": {"Administrator", "Poll Manager"},
+    "/elections/races/release": {"Administrator"},
     "/elections/delete": {"Administrator"},
     "/users": {"Administrator", "Poll Manager"},
     "/users/account": {"Administrator", "Poll Manager"},
@@ -294,7 +299,7 @@ CONTROLLER_QUERY: dict[Callable[..., object], tuple[str, ...]] = {
     geography_form: ("level", "parent_id"),
     geography_edit_form: ("level", "unit_id"),
     geography_delete_form: ("level", "unit_id"),  # the delete page reads these too
-    election_dashboard: ("tab", "status", "date", "q"),
+    election_dashboard: ("tab", "status", "date", "q", "notice"),
     election_edit_form: ("election_id",),
     race_release_form: ("race_id",),
     election_delete_form: ("kind", "record_id"),
@@ -314,6 +319,7 @@ CONTROLLER_QUERY: dict[Callable[..., object], tuple[str, ...]] = {
     vote_home: ("overview",),
     vote_ballot: ("election_id",),
     election_results: ("election_id",),
+    declaration_page: ("election_id", "precinct_id", "notice"),
 }
 
 # Trusted cookie args; most authenticated controllers only need session_token.
@@ -373,6 +379,8 @@ _SESSION_CONTEXT = frozenset(
         vote_cast,
         vote_done,
         election_results,
+        declaration_page,
+        declare_submission,
     }
 )
 _CONTROLLER_CONTEXT_SPECIAL: dict[Callable[..., object], tuple[str, ...]] = {
@@ -391,6 +399,7 @@ _BALLOT_MUTATIONS = {
 
 class ElectionServerHandler(BaseHTTPRequestHandler):
     _account_name: str | None
+    _account_role: str | None
 
     def _extract_session_token(self, name: str = "session_token") -> str | None:
         try:
@@ -438,12 +447,16 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
         setup_required = path in PASSWORD_SETUP_ROUTES
         session_data = self._resolve_session(setup_required=setup_required)
         user_role = session_data.get("role_name") if session_data else None
+        if session_data and not setup_required and user_role in ALLOWED_ROLES:
+            self._account_role = user_role
+            self._account_name = session_data.get("name")
         required_roles = (
             ALLOWED_ROLES if setup_required else ROUTE_PERMISSIONS.get(path, set())
         )
         permission_error = check_permission(user_role, required_roles)
         if permission_error is None:
-            self._account_name = session_data.get("name") if session_data else None
+            if setup_required and session_data:
+                self._account_name = session_data.get("name")
             return True
         if self._ballot_wants_json(path):
             status = permission_error.status
@@ -515,6 +528,7 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         self._response_started = False
         self._account_name = None
+        self._account_role = None
         path = ""
         try:
             url = urlsplit(self.path)
@@ -668,6 +682,7 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self._response_started = False
         self._account_name = None
+        self._account_role = None
         path = ""
         try:
             path = urlsplit(self.path).path
@@ -718,6 +733,12 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
                 "Accept", ""
             ):
                 data = payload["data"]
+                if (
+                    payload["screen"] == "message"
+                    and self._account_role
+                    and not data.get("role")
+                ):
+                    data["role"] = self._account_role
                 if self._account_name and (
                     data.get("role") or data.get("reviewer_role")
                 ):

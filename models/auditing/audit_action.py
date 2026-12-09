@@ -34,3 +34,8 @@ class AuditAction(str, Enum):
     VOTER_PRECINCT_ASSIGNED = "voter_precinct_assigned"
     ELIGIBILITY_SNAPSHOT_TAKEN = "eligibility_snapshot_taken"
     VOTE_CAST = "vote_cast"
+    BALLOT_ACTIVATED = "ballot_activated"
+    BALLOT_DEACTIVATED = "ballot_deactivated"
+    PRECINCT_RESULTS_DECLARED = "precinct_results_declared"
+    ELECTION_RESULTS_DECLARED = "election_results_declared"
+    RACE_RESULTS_RELEASED = "race_results_released"

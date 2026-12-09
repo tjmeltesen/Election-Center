@@ -1,5 +1,11 @@
 "use strict";
 
+screens["vote-problem"] = (d) => {
+  title(d.heading, "");
+  visible("[data-vote-list]", false);
+  visible("[data-vote-back]", true);
+};
+
 screens["vote-list"] = (d) => {
   const hasOpenBallot = d.elections.some((item) => item.state === "Open");
   const elections = hasOpenBallot ? d.elections : [];

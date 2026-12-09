@@ -11,6 +11,7 @@ from controllers.base.response import Response
 from controllers.base.view_helpers import session_role
 from services.internal import accountService
 from services.internal.accountService import AccountCreationValidationError
+from models.users.account import PRIVILEGED_ACCOUNT_DENIED
 from services.logger import get_logger
 from services.security.hashing import generate_csrf_token, validate_csrf_token
 
@@ -53,11 +54,9 @@ def create_account_submission(
             error.errors,
             viewer_role=session_role(session_token),
         ).render(error.status)
-    except PermissionError:
+    except PermissionError as error:
         logger.warning("Account creation rejected: status=403 reason=manager_required")
-        return message_response(
-            "Administrator or Poll Manager access is required.", HTTPStatus.FORBIDDEN
-        )
+        return message_response(_permission_message(error), HTTPStatus.FORBIDDEN)
     except Exception:
         logger.exception("Account creation failed")
         return AccountCreationView(
@@ -87,11 +86,9 @@ def resend_submission(
         if identifier <= 0:
             raise ValueError("Invalid account ID")
         result = accountService.resend_credentials(identifier, session_token)
-    except PermissionError:
+    except PermissionError as error:
         logger.warning("Credential resend rejected: status=403 reason=manager_required")
-        return message_response(
-            "Administrator or Poll Manager access is required.", HTTPStatus.FORBIDDEN
-        )
+        return message_response(_permission_message(error), HTTPStatus.FORBIDDEN)
     except ValueError:
         logger.warning(
             "Credential resend rejected: status=400 reason=invalid_id_or_ineligible_account",
@@ -113,3 +110,10 @@ def resend_submission(
         heading="Credential resend",
         viewer_role=session_role(session_token),
     ).render(HTTPStatus.OK)
+
+
+def _permission_message(error: PermissionError) -> str:
+    """Explain a role restriction; keep other authorization failures generic."""
+    if str(error) == PRIVILEGED_ACCOUNT_DENIED:
+        return PRIVILEGED_ACCOUNT_DENIED
+    return "Administrator or Poll Manager access is required."
