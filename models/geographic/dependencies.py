@@ -1,9 +1,9 @@
-"""Geography hierarchy, dependency counts, and table-specific deletion dispatch."""
+"""Geography hierarchy, assignment counts, and dependency checks."""
 
 from dataclasses import dataclass
 from http import HTTPStatus
 
-from sqlmodel import SQLModel, func, literal, select, union_all
+from sqlmodel import SQLModel, col, func, literal, select, union_all
 
 from models.dbservice import DBService
 
@@ -90,6 +90,92 @@ def count_dependencies(level: str, unit_id: int) -> list[DependencyCount]:
         for index, dependent in enumerate(dependents)
         if totals.get(index, 0) > 0
     ]
+
+
+def count_assigned_voters() -> dict[int, int]:
+    """Count assigned Voter accounts, excluding managers and administrators."""
+    from models.users.account import Account
+    from models.users.role import Role
+
+    return dict(
+        DBService.execute(
+            select(Account.precinct_id, func.count())
+            .join(Role, col(Role.role_id) == col(Account.role_id))
+            .where(
+                col(Role.role_name) == "Voter", col(Account.precinct_id).is_not(None)
+            )
+            .group_by(col(Account.precinct_id))
+        ).all()
+    )
+
+
+def count_assignments(level: str) -> dict[str, dict[int, int]]:
+    """Count child units and single-constituency assignments in grouped queries."""
+    if level not in GEOGRAPHY_LEVELS:
+        raise ValueError("Unsupported geographic level")
+    if level in ("state", "county", "city"):
+        dependents = GEOGRAPHY_DEPENDENTS[level][: 2 if level == "city" else 1]
+        result: dict[str, dict[int, int]] = {}
+        for dependent in dependents:
+            table = SQLModel.metadata.tables[dependent.table]
+            parent = table.c[dependent.column]
+            label = (
+                "constituencies"
+                if dependent.table == "electoral_constituency"
+                else dependent.plural
+            )
+            result[label] = dict(
+                DBService.execute(
+                    select(parent, func.count()).select_from(table).group_by(parent)
+                ).all()
+            )
+        return result
+
+    from models.geographic.precinct import Precinct
+
+    link_parent = (
+        col(Precinct.precinct_id)
+        if level == "precinct"
+        else col(Precinct.constituency_id)
+    )
+    result = {"voters": count_assigned_voters()} if level == "precinct" else {}
+    result["constituencies" if level == "precinct" else "precincts"] = dict(
+        DBService.execute(
+            select(link_parent, func.count())
+            .where(col(Precinct.constituency_id).is_not(None))
+            .group_by(link_parent)
+        ).all()
+    )
+    return result
+
+
+def require_unused_for_parent_change(level: str, unit_id: int) -> None:
+    """Reject moves with any incoming foreign key; call with the unit row locked."""
+    from models.geographic.errors import GeographyValidationError
+
+    table_name = "electoral_constituency" if level == "constituency" else level
+    identity = SQLModel.metadata.tables[table_name].c[f"{level}_id"]
+    for table in sorted(SQLModel.metadata.tables.values(), key=lambda item: item.name):
+        for key in sorted(table.foreign_keys, key=lambda item: item.parent.name):
+            if key.column is not identity:
+                continue
+            # Locking reads see references committed while the unit lock was awaited.
+            referenced = DBService.execute(
+                select(key.parent)
+                .where(key.parent == unit_id)
+                .limit(1)
+                .with_for_update()
+            ).first()
+            if referenced is not None:
+                raise GeographyValidationError(
+                    {
+                        "parent_id": (
+                            f"This {level} is in use by "
+                            f"{table.name.replace('_', ' ')} records and cannot be moved."
+                        )
+                    },
+                    HTTPStatus.CONFLICT,
+                )
 
 
 def delete_geography_unit(level: str, unit_id: int, *, actor_user_id: int) -> str:

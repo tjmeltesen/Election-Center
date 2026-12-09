@@ -2,10 +2,14 @@ from http import HTTPStatus
 
 from controllers.base.response import Response
 from controllers.geography_views import GeographyView
+from controllers.geography_edit import EDIT_PATH
+from controllers.precinct_views import NOTICES
 from models.geographic import GEOGRAPHY_LEVELS, GEOGRAPHY_ROLES
-from services.internal import geographyService
+from models.geographic.dependencies import count_assignments
+from services.internal import geographyService, precinctService
 from services.logger import get_logger
 from services.security import session
+from services.security.hashing import generate_csrf_token
 from services.security.rbac import check_permission
 
 # make a logger named after this file
@@ -37,6 +41,7 @@ def geography_dashboard(
     state_id: str = "",
     county_id: str = "",
     city_id: str = "",
+    notice: str = "",
     session_token: str | None = None,
 ) -> Response:
     # look up who's logged in from their cookie
@@ -61,6 +66,8 @@ def geography_dashboard(
     # log a warning without the value they sent, then show a 400 with an error message
     level = level or "state"
     view = GeographyView(role=role, level=level)
+    if level == "precinct":
+        view.message = NOTICES.get(notice, "")
     if level not in GEOGRAPHY_LEVELS:
         logger.warning(
             "Geography rejected: status=400 field=level reason=unsupported_level"
@@ -91,6 +98,8 @@ def geography_dashboard(
     # each tab below State also loads its dropdown choices and parent names
     # if any of it fails, log it with its traceback and show a 503 with a message
     try:
+        precinct_rows = precinctService.list_precincts() if level == "precinct" else []
+        view.assignment_counts = count_assignments(level)
         if level == "state":
             view.states = geographyService.list_states()
         elif level == "county":
@@ -105,12 +114,19 @@ def geography_dashboard(
             view.county_choices = geographyService.list_counties()
             view.city_choices = geographyService.list_cities()
             view.constituency_choices = geographyService.list_constituencies()
-            view.precincts = geographyService.list_precincts(city_filter)
+            view.unassigned = precinctService.unassigned_voters()
+            view.precinct_rows = [
+                row
+                for row in precinct_rows
+                if city_filter is None or row.precinct.city_id == city_filter
+            ]
+            view.precincts = [row.precinct for row in view.precinct_rows]
         elif level == "constituency":
             view.state_choices = geographyService.list_states()
             view.county_choices = geographyService.list_counties()
             view.city_choices = geographyService.list_cities()
             view.constituencies = geographyService.list_constituencies(city_filter)
+        view.edit_csrf_token = generate_csrf_token(session_token, EDIT_PATH)
     except Exception:
         logger.exception("Geography lookup failed: level=%s", level)
         view.message = f"Unable to load {level} records."

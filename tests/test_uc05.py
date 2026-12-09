@@ -150,14 +150,20 @@ def test_edit_renames_and_reports_no_change(level: str) -> None:
 
 
 @pytest.mark.parametrize("level", ["county", "city", "precinct", "constituency"])
-def test_a_unit_cannot_be_moved_to_another_parent(level: str) -> None:
+def test_an_in_use_unit_cannot_be_moved_to_another_parent(level: str) -> None:
     u, before = UNITS[level], _dump()
     fields = _edit(
-        level, _id(level, u.existing), "X", parent_id=_id(u.parent_level, u.other)
+        level,
+        _id(level, u.busy, u.default or None),
+        "X",
+        parent_id=_id(u.parent_level, u.other),
     )
+    if level == "precinct":
+        fields["constituency_id"] = ""
     status, body = _post(EDIT, fields)
-    message = f"A {u.noun} can&#x27;t be moved to a different {u.parent_level}."
-    assert status == 400 and message.encode() in body and _dump() == before
+    assert status == 409
+    assert "in use" in page_data(body)["errors"]["parent_id"]
+    assert _dump() == before
     assert (
         _post(EDIT, _edit("state", _id("state", "Iowa"), "Iowa", parent_id="9"))[0]
         == 200
@@ -217,11 +223,10 @@ def test_every_problem_is_reported_together() -> None:
     fields = _edit(
         "precinct",
         _id("precinct", "Precinct 2"),
-        "precinct 1",
+        "precinct 3",
         constituency_id=_id("constituency", "District 1", "Omaha"),
-        parent_id=_id("city", "Omaha"),
+        parent_id=_id("city", "Coralville"),
     )
     status, body = _post(EDIT, fields)
     assert status == 409 and UNITS["precinct"].duplicate in body
-    assert b"can&#x27;t be moved to a different city" in body
     assert b"District 1 is in Omaha" in body and _dump() == before

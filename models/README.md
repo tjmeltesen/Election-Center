@@ -34,7 +34,7 @@ code, not methods automatically supplied by SQLModel.
 | [../db/schema.sql](../db/schema.sql) | MySQL table definitions and database constraints                                                 |
 
 The geographic package also has [dependencies.py](geographic/dependencies.py) for
-reference counts/deletion dispatch and [errors.py](geographic/errors.py) for
+assignment/reference counts, unused-only parent-move checks, deletion dispatch, and [errors.py](geographic/errors.py) for
 sanitized field errors and database-error translation.
 
 ## Everyday usage
@@ -70,9 +70,15 @@ county_cities = City.get_by_county(county_id)
 
 Geographic creates require the table's actual field names: `state_code` and
 `state_name`, `state_id` and `county_name`, `county_id` and `city_name`, or
-`city_id` and the precinct/constituency name. Updates preserve omitted fields and
-reject parent moves. A precinct's constituency must belong to its city; the
-database enforces that composite foreign key.
+`city_id` and the precinct/constituency name. Updates preserve omitted fields.
+Changing a parent requires that no records reference the unit. This check runs
+while holding the unit's row lock, and the move and audit commit together.
+A precinct has at most one constituency through `precinct.constituency_id`;
+a constituency may contain multiple precincts. The constituency must belong to
+the precinct's city; the database enforces that composite foreign key. Mapping
+changes are blocked while a participating election is underway. Elected-body
+links are retired; existing databases are consolidated by `db.initdb` without
+changing explicit ballot race applicability.
 
 ### Instantiate without saving
 
@@ -197,6 +203,10 @@ may share a precinct. Assigning the same pair again returns the existing
 assignment. Moving a manager requires `ManagerAssignment.reassign`, and removal must
 identify the current precinct as well as the election and manager. The ballot
 service checks current role and assignment again whenever a manager uses a ballot.
+When no election-specific assignment exists, ballot access uses the manager's
+current precinct assignment from Geography. An explicit election assignment takes
+precedence; otherwise moving or removing the Geography assignment immediately
+changes ballot access, limited to elections in which that precinct participates.
 
 Writes use `DBService.transaction()` and the same election row lock as ballot
 generation and approval. Validation and authorization failures roll back the

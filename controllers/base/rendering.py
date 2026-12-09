@@ -42,7 +42,6 @@ PAGE_VIEWS = {
     "ElectionResultView": "all/message.html",
     "GeographyResultView": "all/message.html",
     "message": "all/message.html",
-    "precinct-list": "admin/precincts.html",
     "precinct-new": "admin/precinct-edit.html",
     "precinct-manage": "admin/precinct-detail.html",
     "vote-list": "voter/vote.html",

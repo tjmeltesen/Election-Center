@@ -60,8 +60,6 @@ from controllers.election_edit import (
     race_submission,
 )
 from controllers.precincts import (
-    precinct_constituency_link,
-    precinct_constituency_unlink,
     precinct_coverage_add,
     precinct_coverage_remove,
     precinct_create,
@@ -203,8 +201,6 @@ POST_ROUTES: dict[str, Callable[..., Response]] = {
     "/precincts/profile": precinct_profile_submit,
     "/precincts/coverage/add": precinct_coverage_add,
     "/precincts/coverage/remove": precinct_coverage_remove,
-    "/precincts/constituency/link": precinct_constituency_link,
-    "/precincts/constituency/unlink": precinct_constituency_unlink,
     "/precincts/manager/assign": precinct_manager_assign,
     "/precincts/manager/unassign": precinct_manager_unassign,
     "/vote/review": vote_review,
@@ -279,8 +275,6 @@ ROUTE_PERMISSIONS: dict[str, set[str]] = {
     "/precincts/profile": {"Administrator"},
     "/precincts/coverage/add": {"Administrator"},
     "/precincts/coverage/remove": {"Administrator"},
-    "/precincts/constituency/link": {"Administrator"},
-    "/precincts/constituency/unlink": {"Administrator"},
     "/precincts/manager/assign": {"Administrator"},
     "/precincts/manager/unassign": {"Administrator"},
     # S3 UC05: only Voters cast ballots.
@@ -316,7 +310,7 @@ CONTROLLER_QUERY: dict[Callable[..., object], tuple[str, ...]] = {
         "zip_code",
         "page",
     ),
-    geography_dashboard: ("level", "state_id", "county_id", "city_id"),
+    geography_dashboard: ("level", "state_id", "county_id", "city_id", "notice"),
     geography_form: ("level", "parent_id"),
     geography_edit_form: ("level", "unit_id"),
     geography_delete_form: ("level", "unit_id"),  # the delete page reads these too
@@ -347,6 +341,7 @@ CONTROLLER_QUERY: dict[Callable[..., object], tuple[str, ...]] = {
     voter_search: SEARCH_QUERY,
     voter_profile: ("user_id", *SEARCH_QUERY),
     precinct_list: ("notice",),
+    precinct_new_form: ("city_id",),
     precinct_manage: ("precinct_id", "notice"),
     vote_ballot: ("election_id",),
     election_results: ("election_id",),
@@ -409,8 +404,6 @@ _SESSION_CONTEXT = frozenset(
         precinct_profile_submit,
         precinct_coverage_add,
         precinct_coverage_remove,
-        precinct_constituency_link,
-        precinct_constituency_unlink,
         precinct_manager_assign,
         precinct_manager_unassign,
         vote_home,

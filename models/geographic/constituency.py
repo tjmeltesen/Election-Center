@@ -20,6 +20,7 @@ from sqlmodel import (
 )
 
 from models.dbservice import DBService
+from models.geographic.dependencies import require_unused_for_parent_change
 from models.geographic.errors import (
     GeographyValidationError,
     field_errors,
@@ -42,7 +43,7 @@ class ConstituencyBase(SQLModel):
 
 
 class Constituency(SQLModel, table=True):
-    """Electoral constituency with a fixed city and validated name changes."""
+    """Electoral constituency with unused-only city changes and validated names."""
 
     __tablename__: ClassVar[str] = "electoral_constituency"
     __table_args__ = (
@@ -123,8 +124,8 @@ class Constituency(SQLModel, table=True):
     def update(self, *, actor_user_id: int, **values: object) -> bool:
         """Validate supplied ConstituencyBase fields and audit stored changes.
 
-        Omitted fields remain unchanged; parent moves are rejected by the input
-        schema. Locks the stored row while comparing and saving changes, and only
+        Omitted fields remain unchanged; parent moves require an unused row.
+        Locks the stored row while comparing and saving changes, and only
         updates this instance after the transaction succeeds.
 
         Returns True when a value changed. Raises ValueError for invalid input or
@@ -133,8 +134,6 @@ class Constituency(SQLModel, table=True):
         """
         if self.constituency_id is None or self.constituency_id <= 0:
             raise ValueError("An existing constituency is required")
-        if "city_id" in values:
-            raise ValueError({"city_id": "Extra inputs are not permitted"})
         try:
             submitted = ConstituencyBase.model_validate(values)
         except ValidationError as error:
@@ -161,7 +160,11 @@ class Constituency(SQLModel, table=True):
                 }
                 if not changes:
                     return False
-                labels = {"constituency_name": "name"}
+                if "city_id" in changes:
+                    require_unused_for_parent_change(
+                        "constituency", self.constituency_id
+                    )
+                labels = {"constituency_name": "name", "city_id": "city"}
                 summary = "; ".join(
                     f"{labels.get(name, name)}: {getattr(previous, name)} -> {value}"
                     for name, value in changes.items()

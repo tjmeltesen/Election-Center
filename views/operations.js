@@ -54,12 +54,12 @@ screens.ElectionDashboardView = (d) => {
         "Candidates",
         url("/elections", { tab: "candidates", race_id: item.race_id }),
       ) +
-        link(
-          "Release",
-          url("/elections/races/release", { race_id: item.race_id }),
-        ) +
         (admin
           ? link(
+              "Release",
+              url("/elections/races/release", { race_id: item.race_id }),
+            ) +
+            link(
               "Edit",
               url("/elections/races/edit", { race_id: item.race_id }),
             )
@@ -185,21 +185,320 @@ const geographyParent = {
   constituency: "city",
   precinct: "city",
 };
-const geoOptions = (items, level) =>
-  (items || []).map((item) => [item[`${level}_id`], item[`${level}_name`]]);
-screens.GeographyView = (d) => {
+function geographyParentOptions(d, parent) {
+  const states = new Map(d.state_choices.map((state) => [state.state_id, state])),
+    counties = new Map(d.county_choices.map((county) => [county.county_id, county]));
+  return (d[`${parent}_choices`] || []).map((item) => {
+    let label = item[`${parent}_name`];
+    if (parent === "state") label += ` (${item.state_code})`;
+    else {
+      const county = parent === "county" ? item : counties.get(item.county_id),
+        state = states.get(county?.state_id);
+      const place = [
+        parent === "city" ? county?.county_name : "",
+        state?.state_code,
+      ]
+        .filter(Boolean)
+        .join(", ");
+      if (place) label += ` (${place})`;
+    }
+    return [item[`${parent}_id`], label];
+  });
+}
+function filterGeographyWarnings() {
+  const warningsOnly = $("[data-warnings-only]").checked,
+    rows = $$('[data-table="records"] tbody tr');
+  for (const row of rows)
+    row.hidden = warningsOnly && !row.querySelector(".pill.amber");
+  text(
+    '[data-empty="records"]',
+    warningsOnly ? "No records with warnings to show." : "No records to show.",
+  );
+  visible('[data-empty="records"]', !rows.some((row) => !row.hidden));
+}
+function geographyRows(d) {
   const level = d.level,
     parent = geographyParent[level],
-    items = d[geographyPlural[level]];
-  text(".panel-head h2", geographyPlural[level]);
-  const f = $("main form");
-  visible("main form", Boolean(parent));
+    label = level[0].toUpperCase() + level.slice(1),
+    items = d[geographyPlural[level]],
+    choices = geographyParentOptions(d, parent);
+  table(
+    "records",
+    [
+      "Name",
+      parent ? parent[0].toUpperCase() + parent.slice(1) : "Code",
+      ...(level === "precinct"
+        ? ["Constituency", "Polling location", "Poll manager"]
+        : []),
+      "Actions",
+    ],
+    [],
+  );
+  const body = $('[data-table="records"] tbody');
+  const precincts = new Map(
+    d.precinct_rows.map((row) => [row.precinct.precinct_id, row]),
+  );
+  for (const item of items) {
+    const id = item[`${level}_id`],
+      row = $("#geography-row-template").content.firstElementChild.cloneNode(true),
+      form = $("form", row),
+      name = $('[name="name"]', row),
+      code = $('[name="code"]', row),
+      select = $('[name="parent_id"]', row),
+      mapping = $('[name="constituency_id"]', row),
+      controls = [
+        name,
+        parent ? select : code,
+        ...(level === "precinct" ? [mapping] : []),
+      ],
+      save = $('button[type="submit"]', form),
+      cancel = $('button[type="reset"]', form),
+      error = $(".form-error", form);
+    const saved = {
+      name: item[`${level}_name`],
+      code: item.state_code,
+      parent_id: parent ? String(item[`${parent}_id`]) : "",
+      constituency_id: String(item.constituency_id || ""),
+    };
+    form.id = `geography-edit-${level}-${id}`;
+    code.disabled = Boolean(parent);
+    select.disabled = !parent;
+    mapping.disabled = level !== "precinct";
+    visible("[data-state-code]", !parent, row);
+    visible("[data-parent-geography]", Boolean(parent), row);
+    visible("[data-precinct-only]", level === "precinct", row);
+    if (level === "precinct") {
+      const detail = precincts.get(id);
+      if (!detail)
+        throw new Error("Unable to load precinct details. Reload and try again.");
+      text(
+        "[data-polling-location]",
+        detail.profile?.polling_location || "Not set",
+        row,
+      );
+      $("[data-poll-managers]", row).innerHTML = pill(
+        detail.manager_names.length
+          ? detail.manager_names.join(", ")
+          : "Unassigned",
+        detail.manager_names.length ? "" : "amber",
+      );
+    }
+    for (const [value, text] of choices) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = text;
+      select.append(option);
+    }
+    const updateMappingChoices = (selected = mapping.value) => {
+      mapping.replaceChildren(new Option("Not mapped", ""));
+      for (const constituency of d.constituency_choices) {
+        const sameCity = String(constituency.city_id) === select.value;
+        if (sameCity || String(constituency.constituency_id) === selected)
+          mapping.append(
+            new Option(
+              constituency.constituency_name +
+                (sameCity ? "" : " (different city)"),
+              String(constituency.constituency_id),
+            ),
+          );
+      }
+      mapping.value = selected;
+    };
+    if (level === "precinct") {
+      select.value = saved.parent_id;
+      updateMappingChoices(saved.constituency_id);
+    }
+    const updateLabels = () => {
+      for (const input of controls)
+        input.setAttribute(
+          "aria-label",
+          `${label} ${input === select ? parent : input === mapping ? "constituency" : input.name} for ${saved.name}`,
+        );
+    };
+    for (const input of controls) {
+      input.setAttribute("form", form.id);
+    }
+    fillForm(row, {
+      ...saved,
+      level,
+      unit_id: id,
+      csrf_token: d.edit_csrf_token,
+    });
+    updateLabels();
+    const renderAssignmentCounts = (counts = d.assignment_counts) => {
+      let badges = Object.entries(counts)
+        .map(([kind, counts]) => {
+          const total = counts[id] || 0,
+            singular = {
+              counties: "county",
+              cities: "city",
+              constituencies: "constituency",
+              precincts: "precinct",
+              voters: "voter",
+            }[kind];
+          return pill(
+            `${total} ${total === 1 ? singular : kind}`,
+            total === 0 && kind !== "voters" ? "amber" : "",
+          );
+        })
+        .join("");
+      if (level === "precinct") {
+        const total = precincts.get(id).covered_codes;
+        badges += pill(
+          total === 0
+            ? "no zip codes covered"
+            : `${total} zip ${total === 1 ? "code" : "codes"} covered`,
+          total === 0 ? "amber" : "",
+        );
+      }
+      $("[data-assignment-counts]", row).innerHTML = badges;
+      if (row.isConnected) filterGeographyWarnings();
+    };
+    renderAssignmentCounts();
+    const child = { state: "county", county: "city", city: "precinct" }[level];
+    let links = child
+      ? link(
+          "View " + geographyPlural[child],
+          url("/geography", { level: child, [`${level}_id`]: id }),
+        )
+      : "";
+    if (level === "city")
+      links += link(
+        "Constituencies",
+        url("/geography", { level: "constituency", city_id: id }),
+      );
+    if (level === "precinct" && d.role === "Administrator")
+      links += link("Manage", url("/precincts/manage", { precinct_id: id }));
+    $("[data-geography-links]", row).innerHTML = links;
+    $("[data-delete-geography]", row).href = url("/geography/delete", {
+      level,
+      unit_id: id,
+    });
+    const dirty = () => {
+      save.hidden = cancel.hidden = controls.every(
+        (input) => input.value === saved[input.name],
+      );
+    };
+    const clearFeedback = () => {
+      error.textContent = "";
+      text("[data-save-status]", "", row);
+      for (const input of controls) input.removeAttribute("aria-invalid");
+    };
+    for (const input of controls)
+      input.addEventListener(input.tagName === "SELECT" ? "change" : "input", () => {
+        if (input === select && level === "precinct") updateMappingChoices();
+        clearFeedback();
+        dirty();
+      });
+    form.addEventListener("reset", (event) => {
+      event.preventDefault();
+      for (const input of controls) input.value = saved[input.name];
+      if (level === "precinct") updateMappingChoices(saved.constituency_id);
+      clearFeedback();
+      dirty();
+    });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (save.disabled) return;
+      const submission = new URLSearchParams(new FormData(form));
+      clearFeedback();
+      save.disabled = cancel.disabled = true;
+      for (const input of controls) input.disabled = true;
+      try {
+        const response = await fetch(form.action, {
+          method: "POST",
+          body: submission,
+          headers: { Accept: "application/json" },
+          credentials: "same-origin",
+        });
+        const payload = await response.json();
+        if (!response.ok) {
+          const errors = payload.data?.errors || {};
+          for (const input of controls)
+            if (errors[input.name]) input.setAttribute("aria-invalid", "true");
+          throw new Error(
+            Object.values(errors).join(" ") ||
+              payload.data?.message ||
+              payload.error ||
+              `Unable to save this ${level}. Check the list before retrying.`,
+          );
+        }
+        if (payload.screen !== "GeographyResultView")
+          throw new Error(
+            "Unable to confirm the save. Check the list before retrying.",
+          );
+        const mappingChanged =
+          level === "precinct" &&
+          saved.constituency_id !== submission.get("constituency_id");
+        saved.name = name.value = payload.data.name;
+        if (parent) saved.parent_id = select.value = submission.get("parent_id");
+        else saved.code = code.value = submission.get("code").trim().toUpperCase();
+        if (level === "precinct") {
+          saved.constituency_id = submission.get("constituency_id");
+          updateMappingChoices(saved.constituency_id);
+        }
+        updateLabels();
+        text("[data-save-status]", `${label} saved.`, row);
+        if (parent && d[`${parent}_id`] && saved.parent_id !== d[`${parent}_id`]) {
+          row.remove();
+          filterGeographyWarnings();
+          message(
+            `${label} saved. It is no longer in the selected ${parent} filter.`,
+          );
+        }
+        if (mappingChanged) {
+          const summary = await fetch(url("/geography", { level: "precinct" }), {
+            headers: { Accept: "application/json" },
+            credentials: "same-origin",
+          });
+          if (!summary.ok)
+            throw new Error(
+              "Precinct saved, but counts could not be refreshed. Reload the page.",
+            );
+          const updated = await summary.json();
+          if (
+            updated.screen !== "GeographyView" ||
+            !updated.data.assignment_counts
+          )
+            throw new Error(
+              "Precinct saved, but counts could not be refreshed. Reload the page.",
+            );
+          renderAssignmentCounts(updated.data.assignment_counts);
+        }
+      } catch (problem) {
+        error.textContent = problem.message;
+        error.focus();
+      } finally {
+        save.disabled = cancel.disabled = false;
+        for (const input of controls) input.disabled = false;
+        dirty();
+      }
+    });
+    body.append(row);
+  }
+  filterGeographyWarnings();
+}
+screens.GeographyView = (d) => {
+  const level = d.level,
+    parent = geographyParent[level];
+  const plural = geographyPlural[level];
+  $("[data-warnings-only]").onchange = filterGeographyWarnings;
+  text(".panel-head h2", plural[0].toUpperCase() + plural.slice(1));
+  $$('nav[aria-label="Geography level"] a').forEach((a) => {
+    if (new URL(a.href).searchParams.get("level") === level)
+      a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  });
+  if (level === "precinct" && d.unassigned !== null)
+    message(d.message || `${d.unassigned} voters have no assigned precinct.`);
+  const f = $("[data-geography-filter]");
+  f.hidden = !parent;
   if (parent) {
     const s = $("select", f);
     s.name = `${parent}_id`;
     selectOptions(
-      "main form select",
-      geoOptions(d[`${parent}_choices`], parent),
+      "[data-geography-filter] select",
+      geographyParentOptions(d, parent),
       d[`${parent}_id`],
       "All " + geographyPlural[parent],
     );
@@ -207,55 +506,25 @@ screens.GeographyView = (d) => {
   }
   setLink(
     "[data-add-geography]",
-    url("/geography/new", {
-      level,
-      parent_id: parent ? d[`${parent}_id`] : "",
-    }),
+    level === "precinct"
+      ? url("/precincts/new", { city_id: d.city_id })
+      : url("/geography/new", {
+          level,
+          parent_id: parent ? d[`${parent}_id`] : "",
+        }),
     "Add " + level,
   );
-  const child = { state: "county", county: "city", city: "precinct" }[level];
-  table(
-    "records",
-    ["Name", parent || "Code", "Actions"],
-    items.map((item) => {
-      const id = item[`${level}_id`],
-        p = parent
-          ? d[`${parent}_choices`]?.find(
-              (p) => p[`${parent}_id`] === item[`${parent}_id`],
-            )
-          : null;
-      let actions = link(
-        "Edit",
-        url("/geography/edit", { level, unit_id: id }),
-      );
-      if (child)
-        actions += link(
-          "View " + geographyPlural[child],
-          url("/geography", { level: child, [`${level}_id`]: id }),
-        );
-      if (level === "city")
-        actions += link(
-          "Constituencies",
-          url("/geography", { level: "constituency", city_id: id }),
-        );
-      if (level === "precinct" && d.role === "Administrator")
-        actions += link(
-          "Manage",
-          url("/precincts/manage", { precinct_id: id }),
-        );
-      return [
-        e(item[`${level}_name`]),
-        e(parent ? p?.[`${parent}_name`] : item.state_code),
-        actions,
-      ];
-    }),
-  );
+  geographyRows(d);
 };
 screens.GeographyFormView = (d) => {
   const editing = d.unit_id !== null,
     parent = geographyParent[d.level],
     f = $("main form");
   title((editing ? "Edit " : "Add ") + d.level);
+  setLink(
+    'main form a[href="/geography"]',
+    url("/geography", { level: d.level }),
+  );
   message(d.dependency_note);
   f.action = "/geography/" + (editing ? "edit" : "new");
   $('[name="code"]').closest("label").hidden = d.level !== "state";
@@ -288,31 +557,6 @@ screens.GeographyFormView = (d) => {
     url("/geography/delete", { level: d.level, unit_id: d.unit_id }),
   );
 };
-screens["precinct-list"] = (d) => {
-  message(d.message || `${d.unassigned} voters have no assigned precinct.`);
-  table(
-    "records",
-    [
-      "Precinct",
-      "City",
-      "Polling location",
-      "Covered codes",
-      "Voters",
-      "Managers",
-    ],
-    d.rows.map((r) => [
-      link(
-        r.precinct.precinct_name,
-        url("/precincts/manage", { precinct_id: r.precinct.precinct_id }),
-      ),
-      e(r.city_name),
-      e(r.profile?.polling_location || "Not set"),
-      e(r.covered_codes),
-      e(r.voters),
-      e(r.managers),
-    ]),
-  );
-};
 screens["precinct-new"] = (d) => {
   selectOptions('[name="city_id"]', d.cities, d.values.city_id);
   fillForm("main form", { ...d.values, csrf_token: d.csrf_token }, d.errors);
@@ -337,8 +581,13 @@ screens["precinct-manage"] = (d) => {
     id = detail.precinct.precinct_id,
     common = { csrf_token: d.csrf_token, precinct_id: id },
     values = d.values || detail.profile || {};
+  setLink(
+    "[data-edit-geography]",
+    url("/geography/edit", { level: "precinct", unit_id: id }),
+  );
   title(detail.precinct.precinct_name, detail.city_name);
   facts("summary", [
+    ["Constituency", detail.constituency_name || "Not mapped"],
     ["Voters", detail.voters],
     ["Managers", detail.managers.length],
     [
@@ -348,11 +597,6 @@ screens["precinct-manage"] = (d) => {
         .join("; ") || "None",
     ],
   ]);
-  selectOptions(
-    '[name="constituency_id"]',
-    detail.constituency_choices,
-    d.values?.constituency_id,
-  );
   selectOptions(
     '[name="manager_id"]',
     detail.manager_choices,
@@ -375,19 +619,6 @@ screens["precinct-manage"] = (d) => {
         : removeForm("/precincts/coverage/remove", common, {
             zip_start: `${r.zip_code}-${r.first}`,
             zip_end: r.last,
-          }),
-    ]),
-  );
-  table(
-    "links",
-    ["Elected body", "Constituency", "Actions"],
-    detail.links.map(([item, name]) => [
-      e(item.elected_body),
-      e(name),
-      detail.frozen
-        ? ""
-        : removeForm("/precincts/constituency/unlink", common, {
-            elected_body: item.elected_body,
           }),
     ]),
   );

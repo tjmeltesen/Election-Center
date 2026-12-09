@@ -21,6 +21,7 @@ from sqlmodel import (
 )
 
 from models.dbservice import DBService
+from models.geographic.dependencies import require_unused_for_parent_change
 from models.elections.election_precinct import ElectionPrecinct
 from models.geographic.errors import (
     GeographyValidationError,
@@ -140,8 +141,8 @@ class Precinct(SQLModel, table=True):
     def update(self, *, actor_user_id: int, **values: object) -> bool:
         """Validate supplied PrecinctBase fields and audit stored changes.
 
-        Omitted fields remain unchanged; parent moves are rejected by the input
-        schema. Locks the stored row while comparing and saving changes, and only
+        Omitted fields remain unchanged; parent moves require an unused row.
+        Locks the stored row while comparing and saving changes, and only
         updates this instance after the transaction succeeds.
 
         Returns True when a value changed. Raises ValueError for invalid input or
@@ -152,8 +153,6 @@ class Precinct(SQLModel, table=True):
 
         if self.precinct_id is None or self.precinct_id <= 0:
             raise ValueError("An existing precinct is required")
-        if "city_id" in values:
-            raise ValueError({"city_id": "Extra inputs are not permitted"})
         try:
             submitted = PrecinctBase.model_validate(values)
         except ValidationError as error:
@@ -165,7 +164,7 @@ class Precinct(SQLModel, table=True):
             with DBService.transaction():
                 elections = (
                     self._lock_participating_elections()
-                    if "precinct_name" in supplied
+                    if {"precinct_name", "constituency_id"} & supplied.keys()
                     else []
                 )
                 previous = DBService.execute(
@@ -185,6 +184,23 @@ class Precinct(SQLModel, table=True):
                 }
                 if not changes:
                     return False
+                if "city_id" in changes:
+                    require_unused_for_parent_change("precinct", self.precinct_id)
+                if "constituency_id" in changes and elections:
+                    now = database_utc_now()
+                    if any(
+                        election.start_date <= now < election.end_date
+                        for election in elections
+                    ):
+                        raise GeographyValidationError(
+                            {
+                                "constituency_id": (
+                                    "This precinct participates in an election that has started; "
+                                    "its constituency cannot change until the election ends."
+                                )
+                            },
+                            HTTPStatus.CONFLICT,
+                        )
                 if "precinct_name" in changes and elections:
                     now = database_utc_now()
                     if any(
@@ -200,7 +216,7 @@ class Precinct(SQLModel, table=True):
                             },
                             HTTPStatus.CONFLICT,
                         )
-                labels = {"precinct_name": "name"}
+                labels = {"precinct_name": "name", "city_id": "city"}
                 summary = "; ".join(
                     f"{labels.get(name, name)}: {getattr(previous, name)} -> {value}"
                     for name, value in changes.items()

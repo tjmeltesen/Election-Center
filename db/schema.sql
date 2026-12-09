@@ -378,21 +378,6 @@ CREATE TABLE IF NOT EXISTS precinct_zip_coverage (
         ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- At most one constituency per elected body for each precinct.
-CREATE TABLE IF NOT EXISTS precinct_constituency (
-    precinct_id     INT          NOT NULL,
-    elected_body    VARCHAR(100) NOT NULL,
-    constituency_id INT          NOT NULL,
-    PRIMARY KEY (precinct_id, elected_body),
-    INDEX (constituency_id),
-    CHECK (CHAR_LENGTH(TRIM(elected_body)) > 0),
-    FOREIGN KEY (precinct_id) REFERENCES precinct(precinct_id)
-        ON DELETE CASCADE ON UPDATE CASCADE,
-    FOREIGN KEY (constituency_id)
-        REFERENCES electoral_constituency(constituency_id)
-        ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB;
-
 -- Marks that the election-start eligibility snapshot has been taken.
 CREATE TABLE IF NOT EXISTS election_eligibility_snapshot (
     election_id INT         PRIMARY KEY,

@@ -131,7 +131,7 @@ document.addEventListener("submit", async (event) => {
   if (button?.name) data.set(button.name, button.value);
   if (button) button.disabled = true;
   try {
-    const response = await fetch(target.action, {
+    const response = await fetch(target.getAttribute("action"), {
       method: "POST",
       body: new URLSearchParams(data),
       headers: { Accept: "application/json" },

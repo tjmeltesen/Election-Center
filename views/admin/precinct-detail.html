@@ -59,9 +59,6 @@
             <li data-roles="Administrator" hidden>
               <a class="nav-link" href="/geography">Geography</a>
             </li>
-            <li data-roles="Administrator" hidden>
-              <a class="nav-link" href="/precincts">Precincts</a>
-            </li>
             <li data-roles="Administrator,Poll Manager" hidden>
               <a class="nav-link" href="/ballots">Ballots</a>
             </li>
@@ -98,14 +95,14 @@
         </aside>
         <header class="page-heading">
           <div class="back">
-            <a class="back-link" href="/precincts">← Precincts</a>
+            <a class="back-link" href="/geography?level=precinct">← Precincts</a>
           </div>
           <div class="heading-line">
             <div>
               <h1>Precinct details</h1>
               <p></p>
             </div>
-            <a class="button secondary" href="/precincts/new">Edit precinct</a>
+            <a class="button secondary" data-edit-geography>Edit precinct</a>
           </div>
         </header>
         <div class="dashboard-grid"></div>
@@ -140,7 +137,7 @@
             <div class="actions">
               <button class="button primary" type="submit">
                 Save office details</button
-              ><a class="button secondary" href="/precincts">Cancel</a>
+              ><a class="button secondary" href="/geography?level=precinct">Cancel</a>
             </div>
             <p class="form-error" role="alert" tabindex="-1"></p>
           </form>
@@ -152,7 +149,7 @@
           <dl class="facts" data-facts="summary"></dl>
         </section>
         <aside class="notice" data-frozen="" hidden>
-          Coverage and constituency links are locked while an election is in
+          Coverage and constituency assignments are locked while an election is in
           progress.
         </aside>
         <section class="panel">
@@ -189,53 +186,7 @@
             </div>
             <div class="actions">
               <button class="button primary" type="submit">Add coverage</button
-              ><a class="button secondary" href="/precincts">Cancel</a>
-            </div>
-            <p class="form-error" role="alert" tabindex="-1"></p>
-          </form>
-        </section>
-        <section class="panel">
-          <header class="panel-head">
-            <div><h2>Electoral constituencies</h2></div>
-          </header>
-          <div
-            class="table-wrap"
-            role="region"
-            tabindex="0"
-            aria-label="Records"
-          >
-            <table data-table="links">
-              <thead>
-                <tr></tr>
-              </thead>
-              <tbody></tbody>
-            </table>
-            <p data-empty="links" hidden>No records to show.</p>
-          </div>
-          <form
-            action="/precincts/constituency/link"
-            method="post"
-            data-unfrozen=""
-          >
-            <input name="csrf_token" type="hidden" /><input
-              name="precinct_id"
-              type="hidden"
-            />
-            <div class="form-grid">
-              <label class="field"
-                ><span>Elected body</span
-                ><input name="elected_body" type="text" required /></label
-              ><label class="field"
-                ><span>Constituency</span
-                ><select name="constituency_id">
-                  <option value="">Select an option</option>
-                </select></label
-              >
-            </div>
-            <div class="actions">
-              <button class="button primary" type="submit">
-                Link constituency</button
-              ><a class="button secondary" href="/precincts">Cancel</a>
+              ><a class="button secondary" href="/geography?level=precinct">Cancel</a>
             </div>
             <p class="form-error" role="alert" tabindex="-1"></p>
           </form>
@@ -271,7 +222,7 @@
             <div class="actions">
               <button class="button primary" type="submit">
                 Assign manager</button
-              ><a class="button secondary" href="/precincts">Cancel</a>
+              ><a class="button secondary" href="/geography?level=precinct">Cancel</a>
             </div>
             <p class="form-error" role="alert" tabindex="-1"></p>
           </form>

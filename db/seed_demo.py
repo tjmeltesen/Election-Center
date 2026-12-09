@@ -239,11 +239,6 @@ def seed_demo() -> bool:
                         office_email=f"office@{DOMAIN}",
                         office_mailing_address="1 Demo Square",
                     ),
-                    tables.PrecinctConstituency(
-                        precinct_id=precinct_id,
-                        constituency_id=constituency.constituency_id,
-                        elected_body="City Council",
-                    ),
                 ]
             )
             session.add_all(

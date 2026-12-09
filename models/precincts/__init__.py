@@ -1,4 +1,4 @@
-"""UC01 precinct management: profiles, ZIP+4 coverage, links, and eligibility."""
+"""UC01 precinct management: profiles, ZIP+4 coverage, managers, and eligibility."""
 
 from models.precincts.assignment import (
     EligibilitySnapshot,
@@ -9,7 +9,6 @@ from models.precincts.assignment import (
 from models.precincts.coverage import ZipCoverage
 from models.precincts.errors import PrecinctError
 from models.precincts.links import (
-    PrecinctConstituency,
     assign_manager,
     precinct_managers,
     unassign_manager,
@@ -19,7 +18,6 @@ from models.precincts.zip_codes import ZipRange, parse_zip_range
 
 __all__ = [
     "EligibilitySnapshot",
-    "PrecinctConstituency",
     "PrecinctError",
     "PrecinctProfile",
     "ZipCoverage",

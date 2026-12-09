@@ -25,6 +25,10 @@ DB_DIR = Path(__file__).resolve().parent
 logger = get_logger(__name__)
 
 
+class ConstituencyMigrationError(ValueError):
+    """Existing mappings cannot be reduced to one same-city constituency."""
+
+
 def read_config(*, env_file_only: bool = False) -> dict[str, str]:
     """Load the same database settings used by the application."""
     env_file = DB_DIR.parent / ".env"
@@ -81,7 +85,7 @@ def create_database(
 
 
 def upgrade_schema(connection: Connection) -> None:
-    """Add columns that CREATE TABLE IF NOT EXISTS cannot add to older tables."""
+    """Upgrade existing tables; stop the website before running initialization."""
     columns = {
         column["name"]
         for column in inspect(connection).get_columns("election_eligibility")
@@ -93,6 +97,45 @@ def upgrade_schema(connection: Connection) -> None:
             "ADD INDEX (precinct_id), "
             "ADD FOREIGN KEY (precinct_id) REFERENCES precinct(precinct_id) "
             "ON DELETE RESTRICT ON UPDATE CASCADE"
+        )
+    if inspect(connection).has_table("precinct_constituency"):
+        rows = connection.exec_driver_sql(
+            "SELECT links.precinct_id, p.city_id, p.constituency_id, "
+            "links.constituency_id, c.city_id "
+            "FROM precinct_constituency links "
+            "LEFT JOIN precinct p ON p.precinct_id = links.precinct_id "
+            "LEFT JOIN electoral_constituency c "
+            "ON c.constituency_id = links.constituency_id"
+        ).all()
+        assignments: dict[int, int] = {}
+        for precinct_id, city_id, current, constituency_id, constituency_city in rows:
+            if (
+                city_id is None
+                or constituency_city != city_id
+                or current not in (None, constituency_id)
+                or assignments.get(precinct_id, constituency_id) != constituency_id
+            ):
+                raise ConstituencyMigrationError(
+                    f"Precinct {precinct_id} has conflicting constituency assignments. "
+                    "Choose one same-city constituency before upgrading; "
+                    "the elected-body mappings have not been removed."
+                )
+            assignments[precinct_id] = constituency_id
+        connection.exec_driver_sql(
+            "UPDATE precinct p "
+            "JOIN (SELECT DISTINCT precinct_id, constituency_id "
+            "FROM precinct_constituency) links ON links.precinct_id = p.precinct_id "
+            "SET p.constituency_id = links.constituency_id "
+            "WHERE p.constituency_id IS NULL"
+        )
+        connection.exec_driver_sql("DROP TABLE precinct_constituency")
+    ballot_columns = {
+        column["name"]: column for column in inspect(connection).get_columns("ballot")
+    }
+    if "snapshot" in ballot_columns and not ballot_columns["snapshot"]["nullable"]:
+        # Keep historical snapshots while allowing the current snapshot-free model.
+        connection.exec_driver_sql(
+            "ALTER TABLE ballot MODIFY COLUMN snapshot JSON NULL"
         )
 
 
@@ -223,6 +266,9 @@ def main(argv: list[str] | None = None) -> int:
         os.environ.update(config)
         bootstrap = read_bootstrap()
         initialize(config, bootstrap, reset=args.reset, insert_only=args.insert)
+    except ConstituencyMigrationError as error:
+        logger.error("Database initialization stopped: %s", error, private=True)
+        return 1
     except (SQLAlchemyError, OSError, ValueError, RuntimeError):
         logger.error(
             "Database initialization failed. Check configuration and database privileges.",

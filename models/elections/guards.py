@@ -54,12 +54,18 @@ def check_assignment(
     *,
     lock: bool,
 ) -> None:
-    query = select(ManagerAssignment).where(
-        col(ManagerAssignment.election_id) == election_id,
-        col(ManagerAssignment.manager_account_id) == actor_user_id,
+    query = (
+        select(func.coalesce(ManagerAssignment.precinct_id, Account.precinct_id))
+        .select_from(Account)
+        .outerjoin(
+            ManagerAssignment,
+            (col(ManagerAssignment.election_id) == election_id)
+            & (col(ManagerAssignment.manager_account_id) == col(Account.user_id)),
+        )
+        .where(col(Account.user_id) == actor_user_id)
     )
     assignment = DBService.execute(query.with_for_update() if lock else query).first()
-    if assignment is None or assignment.precinct_id != precinct_id:
+    if assignment != precinct_id:
         raise BallotAccessError("Access denied for this precinct")
 
 
@@ -142,11 +148,21 @@ def participating_pairs(
         )
     )
     if manager_id is not None:
-        query = query.join(
-            ManagerAssignment,
-            (col(ManagerAssignment.election_id) == col(ElectionPrecinct.election_id))
-            & (col(ManagerAssignment.precinct_id) == col(ElectionPrecinct.precinct_id)),
-        ).where(col(ManagerAssignment.manager_account_id) == manager_id)
+        query = (
+            query.join(Account, col(Account.user_id) == manager_id)
+            .outerjoin(
+                ManagerAssignment,
+                (
+                    col(ManagerAssignment.election_id)
+                    == col(ElectionPrecinct.election_id)
+                )
+                & (col(ManagerAssignment.manager_account_id) == col(Account.user_id)),
+            )
+            .where(
+                func.coalesce(ManagerAssignment.precinct_id, Account.precinct_id)
+                == col(ElectionPrecinct.precinct_id)
+            )
+        )
     if ungenerated_only:
         retained = select(Ballot.ballot_id).where(
             col(Ballot.election_id) == col(ElectionPrecinct.election_id),

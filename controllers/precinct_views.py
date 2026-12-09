@@ -6,17 +6,16 @@ from collections.abc import Mapping
 from controllers.base.rendering import page_response
 from controllers.base.presentation import public_data
 from controllers.base.response import Response
-from services.internal.precinctService import PrecinctRow, PrecinctDetail
+from services.internal.precinctService import PrecinctDetail
 
 CSRF_SCOPE = "/precincts"
+GEOGRAPHY_PRECINCTS = "/geography?level=precinct"
 NOTICES = {
     "created": "Precinct created.",
     "profile": "Polling location and office contact saved.",
     "unchanged": "No changes were needed.",
     "coverage_added": "ZIP+4 coverage added and voters reassigned.",
     "coverage_removed": "ZIP+4 coverage removed; affected voters are now unassigned.",
-    "linked": "Constituency link saved.",
-    "unlinked": "Constituency link removed.",
     "assigned": "Poll Manager assigned.",
     "unassigned": "Poll Manager removed from this precinct.",
 }
@@ -27,18 +26,6 @@ def manage_url(precinct_id: int, notice: str = "") -> str:
     if notice:
         query["notice"] = notice
     return "/precincts/manage?" + urlencode(query)
-
-
-def list_page(rows: list[PrecinctRow], unassigned: int, notice: str = "") -> Response:
-    return page_response(
-        "precinct-list",
-        {
-            "role": "Administrator",
-            "rows": public_data(rows),
-            "unassigned": unassigned,
-            "message": NOTICES.get(notice, ""),
-        },
-    )
 
 
 def new_page(

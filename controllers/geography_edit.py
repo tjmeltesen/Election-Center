@@ -128,8 +128,7 @@ def _note_or_empty(level: str, unit_id: int) -> str:
         return ""
 
 
-# the parent a unit is stored under, for an edit form that's being shown again
-# the form never posts the parent, so it's read from the database
+# the stored parent when an older edit form didn't post one
 # this runs while handling another problem, so a failure here is logged and ignored
 def _stored_parent_id(level: str, unit_id: int) -> str:
     try:
@@ -351,7 +350,7 @@ def geography_edit_submission(
         shown = GeographyInput(
             data.name,
             data.code,
-            _stored_parent_id(level, number),
+            data.parent_id or _stored_parent_id(level, number),
             data.constituency_id,
         )
         return GeographyFormView(
@@ -381,7 +380,7 @@ def geography_edit_submission(
         shown = GeographyInput(
             data.name,
             data.code,
-            _stored_parent_id(level, number),
+            data.parent_id or _stored_parent_id(level, number),
             data.constituency_id,
         )
         return GeographyFormView(

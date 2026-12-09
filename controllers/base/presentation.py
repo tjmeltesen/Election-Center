@@ -27,7 +27,6 @@ MODEL_FIELDS = {
     "PrecinctProfile": (
         "polling_location office_name office_phone office_email office_mailing_address"
     ),
-    "PrecinctConstituency": "elected_body constituency_id",
 }
 PRIVATE_FIELDS = {
     "password",

@@ -11,8 +11,8 @@ from models.elections.election_precinct import ElectionPrecinct
 from models.geographic.city import City
 from models.geographic.constituency import Constituency
 from models.geographic.precinct import Precinct
+from models.geographic.dependencies import count_assigned_voters
 from models.precincts import (
-    PrecinctConstituency,
     PrecinctError,
     PrecinctProfile,
     ZipCoverage,
@@ -43,6 +43,7 @@ class PrecinctRow:
     covered_codes: int
     voters: int
     managers: int
+    manager_names: list[str]
 
     @property
     def complete(self) -> bool:
@@ -55,23 +56,12 @@ class PrecinctDetail:
     city_name: str
     profile: PrecinctProfile | None
     coverage: list[ZipRange]
-    links: list[tuple[PrecinctConstituency, str]]
+    constituency_name: str | None
     managers: list[tuple[int, str]]
     voters: int
     elections: list[tuple[Election, str]]
     frozen: bool
-    constituency_choices: list[tuple[int, str]] = field(default_factory=list)
     manager_choices: list[tuple[int, str]] = field(default_factory=list)
-
-
-def _voter_counts() -> dict[int, int]:
-    rows = DBService.execute(
-        select(Account.precinct_id, func.count())
-        .join(Role, col(Role.role_id) == col(Account.role_id))
-        .where(col(Role.role_name) == "Voter", col(Account.precinct_id).is_not(None))
-        .group_by(col(Account.precinct_id))
-    ).all()
-    return {row[0]: row[1] for row in rows}
 
 
 def unassigned_voters() -> int:
@@ -100,17 +90,19 @@ def list_precincts() -> list[PrecinctRow]:
             )
         ).all()
     )
-    managers = dict(
-        DBService.execute(
-            select(Account.precinct_id, func.count())
-            .where(
-                col(Account.role_id) == poll_manager_role_id(),
-                col(Account.precinct_id).is_not(None),
-            )
-            .group_by(col(Account.precinct_id))
-        ).all()
-    )
-    voters = _voter_counts()
+    manager_names: dict[int, list[str]] = {}
+    for precinct_id, name in DBService.execute(
+        select(Account.precinct_id, User.name)
+        .join(User, col(User.user_id) == col(Account.user_id))
+        .where(
+            col(Account.role_id) == poll_manager_role_id(),
+            col(Account.precinct_id).is_not(None),
+        )
+        .order_by(col(User.name), col(Account.user_id))
+    ).all():
+        if precinct_id is not None:
+            manager_names.setdefault(precinct_id, []).append(name)
+    voters = count_assigned_voters()
     return [
         PrecinctRow(
             precinct=precinct,
@@ -118,7 +110,8 @@ def list_precincts() -> list[PrecinctRow]:
             profile=profiles.get(precinct.precinct_id),
             covered_codes=coverage.get(precinct.precinct_id, 0),
             voters=voters.get(precinct.precinct_id, 0),
-            managers=managers.get(precinct.precinct_id, 0),
+            managers=len(manager_names.get(precinct.precinct_id, [])),
+            manager_names=manager_names.get(precinct.precinct_id, []),
         )
         for precinct in Precinct.get_all()
     ]
@@ -130,9 +123,11 @@ def precinct_detail(precinct_id: int) -> PrecinctDetail | None:
         return None
     snapshot_started()
     city = City.get_by_id(precinct.city_id)
-    constituencies = {
-        item.constituency_id: item.constituency_name for item in Constituency.get_all()
-    }
+    constituency = (
+        Constituency.get_by_id(precinct.constituency_id)
+        if precinct.constituency_id is not None
+        else None
+    )
     now = database_now()
     elections = DBService.execute(
         select(Election)
@@ -159,17 +154,11 @@ def precinct_detail(precinct_id: int) -> PrecinctDetail | None:
         city_name=city.city_name if city else "",
         profile=PrecinctProfile.get_by_precinct(precinct_id),
         coverage=ZipCoverage.ranges_for(precinct_id),
-        links=[
-            (link, constituencies.get(link.constituency_id, ""))
-            for link in PrecinctConstituency.for_precinct(precinct_id)
-        ],
+        constituency_name=constituency.constituency_name if constituency else None,
         managers=precinct_managers(precinct_id),
-        voters=_voter_counts().get(precinct_id, 0),
+        voters=count_assigned_voters().get(precinct_id, 0),
         elections=phases,
         frozen=any(phase == "Underway" for _, phase in phases),
-        constituency_choices=sorted(
-            constituencies.items(), key=lambda item: (item[1], item[0])
-        ),
         manager_choices=_manager_choices(precinct_id),
     )
 

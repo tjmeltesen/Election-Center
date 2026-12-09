@@ -14,7 +14,8 @@ const e = (value = "") =>
   );
 const link = (label, href, style = "quiet") =>
   `<a class="button ${style}" href="${e(href)}">${e(label)}</a>`;
-const pill = (value) => `<span class="pill">${e(value)}</span>`;
+const pill = (value, style = "") =>
+  `<span class="pill${style ? " " + e(style) : ""}">${e(value)}</span>`;
 const url = (path, values = {}) =>
   path +
   "?" +
@@ -207,7 +208,13 @@ function site(data, screen) {
     item.append(results);
     nav.append(item);
   }
-  const currentPath = screen === "home" ? "/home" : location.pathname;
+  const currentPath =
+    screen === "home"
+      ? "/home"
+      : location.pathname.startsWith("/precincts") ||
+          location.pathname.startsWith("/geography")
+        ? "/geography"
+        : location.pathname;
   $$("nav .nav-link").forEach((a) => {
     if (a.getAttribute("href") === currentPath) {
       a.classList.add("active");
