@@ -19,6 +19,7 @@ def election_dashboard(
     status: str = "",
     date: str = "",
     q: str = "",
+    notice: str = "",
     session_token: str | None = None,
 ) -> Response:
     # look up who's logged in; a failed lookup is logged and means logged out
@@ -35,6 +36,7 @@ def election_dashboard(
     assert role is not None
 
     view = ElectionDashboardView(role=role, statuses=ELECTION_STATUSES)
+    view.message = {"deleted": "Election record deleted."}.get(notice, "")
     if tab not in ("", "elections"):
         view.message = "Select a supported election section."
         return view.render(HTTPStatus.BAD_REQUEST)

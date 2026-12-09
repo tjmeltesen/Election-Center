@@ -15,7 +15,11 @@ from models.auditing.audit import Audit
 from models.auditing.audit_action import AuditAction
 from models.dbservice import DBService
 from models.precincts import assign_voter
-from models.users.account import ACCOUNT_MANAGER_ROLES, Account
+from models.users.account import (
+    ACCOUNT_MANAGER_ROLES,
+    Account,
+    require_account_authority,
+)
 from models.users.address import Address
 from models.users.role import Role
 from models.users.user import User
@@ -155,7 +159,7 @@ def resend_credentials(
         temporary_password = secrets.token_urlsafe(24)
         password_hash = User.hash_for_storage(temporary_password)
         with DBService.transaction():
-            email = _replace_temporary_credentials(user_id, password_hash)
+            email = _replace_temporary_credentials(user_id, password_hash, actor)
             Audit.create(
                 actor_user_id=actor,
                 affected_user_id=user_id,
@@ -167,7 +171,9 @@ def resend_credentials(
     return AccountCreationResult(user_id, outcome)
 
 
-def _replace_temporary_credentials(user_id: int, password_hash: str) -> str:
+def _replace_temporary_credentials(
+    user_id: int, password_hash: str, actor_user_id: int
+) -> str:
     """Replace eligible credentials and invalidate sessions through the models."""
     account = Account.get_by_id(user_id)
     if (
@@ -179,6 +185,7 @@ def _replace_temporary_credentials(user_id: int, password_hash: str) -> str:
         raise ValueError(
             "Credential resend requires an Approved account awaiting password setup"
         )
+    require_account_authority(actor_user_id, account.role.role_name)
     Account.replace_credentials(user_id, password_hash, require_setup=True)
     return account.user.email
 

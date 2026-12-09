@@ -4,7 +4,7 @@ from http import HTTPStatus
 
 from controllers.base.rendering import page_response
 from controllers.base.response import Response
-from models.reviews import ReviewDetails, get_review
+from models.reviews import ReviewConflict, ReviewDetails, get_review
 from services.internal.documentStorage import read_document
 from services.internal.profileReviewService import decide_request
 from services.logger import get_logger
@@ -20,13 +20,25 @@ DOCUMENT_CONTENT_TYPES = {
 }
 
 
-def _message(status: HTTPStatus, message: str) -> Response:
+def _message(
+    status: HTTPStatus, message: str, role: str = "", *, decision_open: bool = False
+) -> Response:
     return page_response(
-        "message", {"title": "Application review", "message": message}, status=status
+        "request-review",
+        {
+            "role": role,
+            "decision_open": decision_open,
+            **(
+                {"message": message}
+                if status < 400
+                else {"errors": {"review": message}}
+            ),
+        },
+        status=status,
     )
 
 
-def _authorize(session_token: str | None) -> Response | None:
+def _authorize(session_token: str | None) -> str | Response:
     try:
         reviewer = session.get_session(session_token)
     except Exception:
@@ -34,12 +46,12 @@ def _authorize(session_token: str | None) -> Response | None:
         return _message(
             HTTPStatus.SERVICE_UNAVAILABLE, "Review temporarily unavailable."
         )
-    denial = check_permission(
-        reviewer["role_name"] if reviewer else None, REVIEWER_ROLES
-    )
+    role = str(reviewer["role_name"]) if reviewer else ""
+    denial = check_permission(role, REVIEWER_ROLES)
     if denial is not None:
         denial.headers = {**(denial.headers or {}), "Cache-Control": "no-store"}
-    return denial
+        return denial
+    return role
 
 
 def _parse_request_id(request_id: str) -> int:
@@ -64,28 +76,27 @@ def review_request(
     request_id: str = "",
     session_token: str | None = None,
 ) -> Response:
-    denial = _authorize(session_token)
-    if denial is not None:
-        return denial
+    role = _authorize(session_token)
+    if isinstance(role, Response):
+        return role
     try:
         request = _load_request(request_id)
         if request is None:
             logger.warning(
                 "Application review rejected: status=404 reason=application_not_found"
             )
-            return _message(HTTPStatus.NOT_FOUND, "Application not found.")
-        account = session.get_session(session_token)
-        return _render_review(request, account["role_name"] if account else "")
+            return _message(HTTPStatus.NOT_FOUND, "Application not found.", role)
+        return _render_review(request, role)
     except ValueError as error:
         logger.warning(
             "Application review rejected: status=409 reason=invalid_request_or_state",
             exc_info=True,
         )
-        return _message(HTTPStatus.CONFLICT, str(error))
+        return _message(HTTPStatus.CONFLICT, str(error), role)
     except Exception:
         logger.exception("Review unavailable")
         return _message(
-            HTTPStatus.SERVICE_UNAVAILABLE, "Review temporarily unavailable."
+            HTTPStatus.SERVICE_UNAVAILABLE, "Review temporarily unavailable.", role
         )
 
 
@@ -122,6 +133,7 @@ def _render_review(request: ReviewDetails, role: str = "") -> Response:
             "request_id": request.request_id,
             "documents": documents,
             "can_approve": usable,
+            "decision_open": True,
         },
     )
 
@@ -132,9 +144,9 @@ def review_document(
     evidence_id: str = "",
     session_token: str | None = None,
 ) -> Response:
-    denial = _authorize(session_token)
-    if denial is not None:
-        return denial
+    role = _authorize(session_token)
+    if isinstance(role, Response):
+        return role
     try:
         request = _load_request(request_id)
         evidence = (
@@ -153,7 +165,7 @@ def review_document(
             logger.warning(
                 "Document request rejected: status=404 reason=evidence_not_found"
             )
-            return _message(HTTPStatus.NOT_FOUND, "Document not found.")
+            return _message(HTTPStatus.NOT_FOUND, "Document not found.", role)
         content = read_document(evidence.document_reference, evidence.document_type)
         return Response(
             body=content,
@@ -167,11 +179,13 @@ def review_document(
         )
     except (OSError, ValueError, KeyError):
         logger.exception("Document read failed: returning status=404")
-        return _message(HTTPStatus.NOT_FOUND, "Document is missing or unreadable.")
+        return _message(
+            HTTPStatus.NOT_FOUND, "Document is missing or unreadable.", role
+        )
     except Exception:
         logger.exception("Document unavailable")
         return _message(
-            HTTPStatus.SERVICE_UNAVAILABLE, "Document temporarily unavailable."
+            HTTPStatus.SERVICE_UNAVAILABLE, "Document temporarily unavailable.", role
         )
 
 
@@ -183,39 +197,51 @@ def submit_decision(
     session_token: str | None = None,
     **kwargs: object,
 ) -> Response:
-    denial = _authorize(session_token)
-    if denial is not None:
-        return denial
+    role = _authorize(session_token)
+    if isinstance(role, Response):
+        return role
     if decision not in {"Approve", "Deny"}:
         logger.warning(
             "Decision rejected: status=400 field=decision reason=expected_approve_or_deny"
         )
-        return _message(HTTPStatus.BAD_REQUEST, "Select Approve or Deny.")
+        return _message(
+            HTTPStatus.BAD_REQUEST, "Select Approve or Deny.", role, decision_open=True
+        )
     try:
         parsed_request_id = _parse_request_id(request_id)
     except ValueError:
         logger.warning(
             "Decision rejected: status=400 field=request_id reason=invalid_request_id"
         )
-        return _message(HTTPStatus.BAD_REQUEST, "Select a valid request.")
+        return _message(HTTPStatus.BAD_REQUEST, "Select a valid request.", role)
     try:
         decide_request(parsed_request_id, decision, notes, session_token)
     except PermissionError:
         logger.warning("Decision rejected: status=403 reason=reviewer_not_authorized")
-        return _message(HTTPStatus.FORBIDDEN, "Access denied for this application.")
+        return _message(
+            HTTPStatus.FORBIDDEN, "Access denied for this application.", role
+        )
     except ValueError as error:
         logger.warning(
             "Decision rejected: status=409 reason=invalid_request_state_or_evidence",
             exc_info=True,
         )
-        return _message(HTTPStatus.CONFLICT, str(error))
+        return _message(
+            HTTPStatus.CONFLICT,
+            str(error),
+            role,
+            decision_open=not isinstance(error, ReviewConflict),
+        )
     except Exception:
         logger.exception("Decision failed")
         return _message(
             HTTPStatus.SERVICE_UNAVAILABLE,
             "Decision could not be saved. Please try again.",
+            role,
+            decision_open=True,
         )
     return _message(
         HTTPStatus.OK,
         f"Application {'approved' if decision == 'Approve' else 'denied'}.",
+        role,
     )

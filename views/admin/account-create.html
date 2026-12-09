@@ -163,6 +163,11 @@
               </div>
               <p class="form-error" role="alert" tabindex="-1"></p>
             </form>
+            <form action="/users/account/resend" method="post" data-resend hidden>
+              <input name="csrf_token" type="hidden" />
+              <input name="user_id" type="hidden" />
+              <button class="button secondary" type="submit">Resend temporary password</button>
+            </form>
           </div>
         </section>
       </main>
