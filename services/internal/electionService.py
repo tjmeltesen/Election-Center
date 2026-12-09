@@ -10,6 +10,7 @@ from http import HTTPStatus
 
 from models.elections.election import ELECTION_STATUS_CLOSED
 from sqlalchemy.exc import IntegrityError
+from sqlmodel import col, select
 
 from models.auditing.audit import Audit
 from models.auditing.audit_action import AuditAction
@@ -812,6 +813,22 @@ def delete_blocker(kind: str, record_id: int) -> str | None:
     return None
 
 
+RACE_ALREADY_RELEASED = "This race's results were already released."
+
+
+def _race_released(race_id: int) -> bool:
+    return (
+        DBService.execute(
+            select(Audit.audit_id).where(
+                col(Audit.action) == AuditAction.RACE_RESULTS_RELEASED.value,
+                col(Audit.table_name) == "race",
+                col(Audit.row_id) == race_id,
+            )
+        ).first()
+        is not None
+    )
+
+
 def release_blocker(race_id: int) -> str | None:
     race = Race.get_by_id(race_id)
     election_id = race.election_id if race is not None else None
@@ -820,6 +837,28 @@ def release_blocker(race_id: int) -> str | None:
         return None
     if election.end_date > database_utc_now():
         return "Results can be released once the election closes."
+    if _race_released(race_id):
+        return RACE_ALREADY_RELEASED
+    return None
+
+
+def claim_race_release(race_id: int, session_token: str | None) -> str | None:
+    """Record a race release once; returns a blocker message instead if refused.
+
+    The race row lock serializes concurrent releases so voters are emailed once.
+    """
+    actor_user_id = _resolve_manager(session_token)
+    with DBService.transaction():
+        Race.require_by_id(race_id, lock=True)
+        blocked = release_blocker(race_id)
+        if blocked:
+            return blocked
+        record_election(
+            actor_user_id=actor_user_id,
+            action=AuditAction.RACE_RESULTS_RELEASED,
+            table_name="race",
+            row_id=race_id,
+        )
     return None
 
 

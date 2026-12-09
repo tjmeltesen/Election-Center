@@ -1,6 +1,10 @@
 "use strict";
 
 const roles = ["Administrator", "Poll Manager", "Voter"];
+// Only an Administrator creates or manages Administrator and Poll Manager IDs.
+const assignableRoles = (d) => (d.role === "Administrator" ? roles : ["Voter"]);
+const canManageRole = (d, roleName) =>
+  d.role === "Administrator" || roleName === "Voter";
 const statuses = ["Pending", "Approved", "Denied", "Suspended"];
 function personForm(d, action) {
   const values = d.account || {};
@@ -9,7 +13,11 @@ function personForm(d, action) {
     (d.carriers || []).map((s) => [s, s.replaceAll("_", " ")]),
     values.carrier,
   );
-  selectOptions('[name="role_name"]', roles, values.role_name);
+  selectOptions(
+    '[name="role_name"]',
+    action === "/users/create" ? assignableRoles(d) : roles,
+    values.role_name,
+  );
   const f = $(`main form[action="${action}"]`);
   const hidden = { csrf_token: d.csrf_token };
   if (d.section) hidden.section = d.section;
@@ -158,6 +166,7 @@ screens.AccountListView = (d) => {
       const extra = extras[a.user_id] || {};
       const editable =
         EDITABLE_STATUSES.includes(a.account_status) &&
+        canManageRole(d, a.role_name) &&
         Boolean(d.role_csrf_token && d.status_csrf_token);
       const pending = a.account_status === "Pending";
       const actions = [];
@@ -189,7 +198,7 @@ screens.AccountListView = (d) => {
               returnTo,
               field: "role_name",
               label: "Role",
-              choices: roles.map((role) => [role, role]),
+              choices: assignableRoles(d).map((role) => [role, role]),
               selected: a.role_name,
             })
           : e(a.role_name),
@@ -233,7 +242,7 @@ screens.AccountDetailView = (d) => {
     ["Role", a.role_name],
     ["Status", a.account_status],
   ]);
-  selectOptions('[name="role_name"]', roles, a.role_name);
+  selectOptions('[name="role_name"]', assignableRoles(d), a.role_name);
   selectOptions(
     '[name="account_status"]',
     ["Approved", "Suspended"],
@@ -241,8 +250,9 @@ screens.AccountDetailView = (d) => {
   );
   const roleForm = $('form[action="/users/account/role"]'),
     statusForm = $('form[action="/users/account/status"]');
-  roleForm.hidden = !d.role_csrf_token;
-  statusForm.hidden = !d.status_csrf_token;
+  const manageable = canManageRole(d, a.role_name);
+  roleForm.hidden = !d.role_csrf_token || !manageable;
+  statusForm.hidden = !d.status_csrf_token || !manageable;
   fillForm(roleForm, {
     user_id: a.user_id,
     role_name: a.role_name,
@@ -253,7 +263,7 @@ screens.AccountDetailView = (d) => {
     account_status: a.account_status,
     csrf_token: d.status_csrf_token,
   });
-  visible("[data-resend]", d.resend_user_id !== null);
+  visible("[data-resend]", d.resend_user_id !== null && manageable);
   fillForm("[data-resend] form", {
     user_id: d.resend_user_id,
     csrf_token: d.csrf_token,

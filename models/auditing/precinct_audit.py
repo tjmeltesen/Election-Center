@@ -33,6 +33,12 @@ _TARGETS: dict[AuditAction, tuple[str, bool]] = {
     AuditAction.ELIGIBILITY_SNAPSHOT_TAKEN: ("election", False),
     # UC05-FR03: who voted in which election; never what they selected.
     AuditAction.VOTE_CAST: ("election", True),
+    # UC12: the precinct ballot's activation window changed.
+    AuditAction.BALLOT_ACTIVATED: ("ballot", False),
+    AuditAction.BALLOT_DEACTIVATED: ("ballot", False),
+    # UC14: a precinct declared; the election published once all declared.
+    AuditAction.PRECINCT_RESULTS_DECLARED: ("precinct", False),
+    AuditAction.ELECTION_RESULTS_DECLARED: ("election", False),
 }
 PRECINCT_AUDIT_ACTIONS = frozenset(_TARGETS)
 # Automatic work triggered by the passage of time may use the system actor.

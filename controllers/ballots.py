@@ -9,6 +9,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from controllers.base.rendering import page_response
 from controllers.base.response import Response
 from models.dbservice import DBService
+from models.auditing.audit_action import AuditAction
+from models.auditing.precinct_audit import record_precinct_event
 from models.elections import guards
 from models.elections.ballot import Ballot, getBallot, getRaces
 from models.elections.election import Election
@@ -344,9 +346,15 @@ def ballot_activate(*, session_token: str | None = None, **fields: object) -> Re
             election, _p = guards.require_authorized_pair(
                 account[0], election_id, precinct_id
             )
-            ballot = getBallot(election_id, precinct_id)
+            ballot = getBallot(election_id, precinct_id, lock=True)
             if action in {"deactivate", "clear"}:
                 ballot.deactivate()
+                record_precinct_event(
+                    AuditAction.BALLOT_DEACTIVATED,
+                    actor_user_id=account[0],
+                    row_id=ballot.ballot_id,
+                    summary=f"election_id: {election_id}, precinct_id: {precinct_id}",
+                )
             elif action in {"activate", "set", ""}:
                 if start in (None, "") or end in (None, ""):
                     raise ValueError("Enter an activation start and end time")
@@ -372,6 +380,15 @@ def ballot_activate(*, session_token: str | None = None, **fields: object) -> Re
                 if starts < election.start_date or ends > election.end_date:
                     raise ValueError("Activation must stay inside the election window")
                 ballot.activate(starts, ends)
+                record_precinct_event(
+                    AuditAction.BALLOT_ACTIVATED,
+                    actor_user_id=account[0],
+                    row_id=ballot.ballot_id,
+                    summary=(
+                        f"election_id: {election_id}, precinct_id: {precinct_id}, "
+                        f"window: {starts.isoformat()} -> {ends.isoformat()} UTC"
+                    ),
+                )
             else:
                 raise ValueError("Choose activate or deactivate")
         return ballot_json(

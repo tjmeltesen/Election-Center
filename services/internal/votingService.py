@@ -14,6 +14,7 @@ from models.dbservice import DBService
 from models.elections import guards
 from models.elections.ballot import Ballot, getBallot, getRaces
 from models.elections.candidate import Candidate
+from models.elections.results import PrecinctTally
 from models.elections.election import Election
 from models.elections.election_eligibility import ElectionEligibility
 from models.elections.participation import ElectionParticipation
@@ -239,6 +240,8 @@ def cast_vote(user_id: int, election_id: int, form: Mapping[str, object]) -> Non
         selections = read_selections(_ui_content(election, precinct, ballot), form)
         for candidate_id in sorted(c for c in selections.values() if c is not None):
             Candidate.increment_vote_count(candidate_id)
+            # UC14: the same count at the voter's precinct, never tied to them.
+            PrecinctTally.increment(election_id, precinct_id, candidate_id)
         DBService.execute(
             ElectionParticipation(election_id=election_id, user_id=user_id)
         )

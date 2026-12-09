@@ -5,7 +5,7 @@ from unittest import mock
 import pytest
 
 from services.internal import voterSearchService
-from support.http import simulate_request
+from support.http import page_data, simulate_request
 from support.uc04 import (
     _id,
     _page,
@@ -27,7 +27,11 @@ def test_signed_out_user_is_rejected() -> None:
 def test_voter_is_forbidden() -> None:
     status, body = _page(token=VOTER_TOKEN)
     assert status == 403
-    assert "Alice Anderson" not in body
+    # The signed-in voter (Alice Anderson) sees only her own name in the
+    # account menu; no search results are included.
+    data = page_data(body)
+    assert data["account_name"] == "Alice Anderson"
+    assert "result" not in data and body.count("Alice Anderson") == 1
 
 
 @pytest.mark.parametrize("token", [ADMIN_TOKEN, POLL_TOKEN])
