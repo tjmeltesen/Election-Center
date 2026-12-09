@@ -70,7 +70,7 @@ class ManagerAssignment(SQLModel, table=True):
     @classmethod
     def unassign(cls, *, actor_user_id: int, **values: object) -> None:
         """Remove the specified assignment, including after a change of role."""
-        from models.ballot_aggregation import lock_source_election
+        from models.elections.guards import lock_source_election
 
         data = ManagerAssignmentBase.model_validate(values)
         with DBService.transaction():
@@ -87,7 +87,7 @@ class ManagerAssignment(SQLModel, table=True):
     @classmethod
     def list_for_election(cls, election_id: int) -> list[Self]:
         """Return election assignments ordered by manager account ID."""
-        from models.ballot_aggregation import positive_id
+        from models.elections.guards import positive_id
 
         return list(
             DBService.execute(
@@ -101,7 +101,7 @@ class ManagerAssignment(SQLModel, table=True):
     def _save(
         cls, values: dict[str, object], actor_user_id: int, *, replace: bool
     ) -> Self:
-        from models.ballot_aggregation import (
+        from models.elections.guards import (
             lock_source_election,
             locked_account_role,
             require_participation,

@@ -28,6 +28,7 @@ _CREATION_FIELDS = (
     "dob",
     "address",
     "zip_code",
+    "zip_plus4",
     "role_name",
 )
 
@@ -180,9 +181,9 @@ def normalize_submission(form: dict[str, Any]) -> dict[str, Any]:
 def validate_creation(data: Mapping[str, object]) -> dict[str, str]:
     """Validate provisioning form fields without importing persistence models.
 
-    Accepts the eight string fields in _CREATION_FIELDS and returns normalized
-    field values. Raises ValueError containing field messages if any field is
-    missing, invalid, or unexpected. Does not expose submitted values in errors.
+    Accepts the string fields in _CREATION_FIELDS and returns normalized values.
+    ZIP+4 is optional. Missing required, invalid, and unexpected fields raise
+    ValueError with field messages that do not expose submitted values.
 
     The provisioning workflow resolves role_name to a role ID, generates hashes,
     and divides these values among Account, User, and Address create calls. This
@@ -211,6 +212,10 @@ def validate_creation(data: Mapping[str, object]) -> dict[str, str]:
 
 def _validate_provision_field(field_name: str, value: str) -> str:
     """Validate and normalize one account provisioning field."""
+    if field_name == "zip_plus4":
+        if value and not re.fullmatch(r"[0-9]{4}", value):
+            raise ValueError("ZIP+4 extension must contain four digits")
+        return value
     if not value:
         label = field_name.replace("_", " ").capitalize()
         raise ValueError(f"{label} is required")

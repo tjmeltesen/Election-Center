@@ -7,13 +7,11 @@ import re
 import pytest
 from sqlalchemy import text
 
-from models import ballot_aggregation as store
 from models.dbservice import DBService
 from models.elections.ballot import Ballot
 from models.elections.candidate import Candidate
 from models.precincts import ZipCoverage, parse_zip_range, snapshot_started
-from services.internal import ballotService
-from support.s3 import UNDERWAY, World, add_election, get, post, world
+from support.s3 import FUTURE, PAST, UNDERWAY, World, add_election, get, post, world
 
 __all__ = ["world"]
 
@@ -33,14 +31,11 @@ def publish_ballot(
     opening: str = "2000-01-01 00:00:00",
     cutoff: str = "2098-12-31 00:00:00",
 ) -> None:
-    """Store an approved ballot exactly as UC03 would."""
-    election, precinct = store.read_pair(1, precinct_id)
-    snapshot = ballotService.build_snapshot(election, precinct, lock=False)
+    """Store an activated ballot for the precinct."""
     DBService.execute(
         Ballot(
             election_id=1,
             precinct_id=precinct_id,
-            snapshot=snapshot.model_dump(mode="json"),
             activation_start=datetime.fromisoformat(opening),
             activation_end=datetime.fromisoformat(cutoff),
         )
@@ -60,6 +55,9 @@ def ballot(world: World) -> World:
             "(1, 1, 'Mayor', 0), (2, 1, 'Council', 1)",
             "INSERT INTO candidate (candidate_id, race_id, name, display_order) VALUES "
             "(1, 1, 'Ada', 0), (2, 1, 'Grace', 1), (3, 2, 'Kim', 0), (4, 2, 'Lee', 1)",
+            "UPDATE candidate SET party_affiliation = 'Independent', "
+            "biography = 'Local teacher', platform_summary = 'Expand library hours' "
+            "WHERE candidate_id = 1",
             "INSERT INTO race_applicability VALUES (1, 1, 1), (1, 1, 2), (1, 2, 1)",
         ):
             db.exec(text(sql))
@@ -73,9 +71,9 @@ def ballot_form(world: World, actor: object = None) -> dict[str, str]:
     """Open the ballot page and return its hidden fields."""
     status, body = get("/vote/ballot?election_id=1", actor or world.voter)  # type: ignore[arg-type]
     assert status == HTTPStatus.OK, body
-    return dict(
-        re.findall(r'name="(csrf_token|election_id|revision)" value="([^"]*)"', body)
-    )
+    from support.http import page_data
+
+    return {key: str(value) for key, value in page_data(body)["hidden"].items()}
 
 
 def cast(
@@ -88,32 +86,105 @@ def cast(
 def test_voter_sees_every_race_and_candidate_on_their_ballot(ballot: World) -> None:
     status, body = get("/vote", ballot.voter)
     assert status == HTTPStatus.OK
-    assert "City Election" in body and "North" in body and "Open ballot" in body
+    assert "City Election" in body and "North" in body and '"state": "Open"' in body
     status, body = get("/vote/ballot?election_id=1", ballot.voter)
     for name in ("Mayor", "Council", "Ada", "Grace", "Kim", "Lee"):
         assert name in body
-    assert body.count('value="abstain"') == 2
+    from support.http import page_data
+
+    data = page_data(body)
+    races = data["snapshot"]["races"]
+    assert len(races) == 2
+    assert races[0]["candidates"][0] == {
+        "candidate_id": ADA,
+        "name": "Ada",
+        "party_affiliation": "Independent",
+        "biography": "Local teacher",
+        "platform_summary": "Expand library hours",
+    }
+    assert data["abstain"] == "abstain"
     status, body = get("/vote/ballot?election_id=1", ballot.neighbor)
     assert "Mayor" in body and "Council" not in body
 
 
+def test_voter_overview_lists_elections_independently_of_ballots(ballot: World) -> None:
+    from support.http import page_data
+
+    add_election(2, "South Ward Election", UNDERWAY, [2])
+    add_election(3, "Future Election", FUTURE, [1])
+    add_election(4, "Past Election", PAST, [1])
+
+    status, body = get("/home", ballot.voter)
+    assert status == HTTPStatus.OK
+    assert "Elections in progress" in body and "Upcoming elections" in body
+
+    status, body = get("/vote?overview=1", ballot.voter)
+    assert status == HTTPStatus.OK
+    data = page_data(body)
+    assert [item["name"] for item in data["schedule"]["in_progress"]] == [
+        "City Election",
+        "South Ward Election",
+    ]
+    assert [item["name"] for item in data["schedule"]["upcoming"]] == [
+        "Future Election"
+    ]
+    assert [
+        (item["name"], item["state"])
+        for item in data["elections"]
+        if item["state"] != "Closed"
+    ] == [("City Election", "Open")]
+
+    status, body = get("/vote", ballot.voter)
+    assert status == HTTPStatus.OK
+    assert "schedule" not in page_data(body)
+
+
 def test_review_then_cast_counts_selections_and_marks_voter(ballot: World) -> None:
+    from support.http import page_data
+
     fields = ballot_form(ballot)
     status, _, review = post(
-        "/vote/review", ballot.voter, "/vote", **fields, race_1="2", race_2="abstain"
+        "/vote/review", ballot.voter, "/vote", **fields, race_1="1", race_2="abstain"
     )
     assert status == HTTPStatus.OK
-    assert "<dt>Mayor</dt><dd>Grace</dd>" in review
-    assert "<dt>Council</dt><dd>Left blank</dd>" in review
+    assert 'formaction="/vote/review"' in review
+    review_data = page_data(review)
+    assert review_data["choices"] == [
+        {"race": "Mayor", "choice": "Ada", "party_affiliation": "Independent"},
+        {"race": "Council", "choice": "Left blank", "party_affiliation": None},
+    ]
+
+    status, headers, editor = post(
+        "/vote/review",
+        ballot.voter,
+        "/vote",
+        **review_data["hidden"],
+        **review_data["selections"],
+        change_choices="1",
+    )
+    assert status == HTTPStatus.OK
+    assert headers["Cache-Control"] == "no-store"
+    editor_data = page_data(editor)
+    assert editor_data["selections"] == {"race_1": ADA, "race_2": "abstain"}
+
+    selections = {**editor_data["selections"], "race_1": GRACE}
+    status, _, review = post(
+        "/vote/review", ballot.voter, "/vote", **editor_data["hidden"], **selections
+    )
+    assert status == HTTPStatus.OK
+    assert page_data(review)["choices"] == [
+        {"race": "Mayor", "choice": "Grace", "party_affiliation": None},
+        {"race": "Council", "choice": "Left blank", "party_affiliation": None},
+    ]
     assert counts() == {ADA: 0, GRACE: 0, KIM: 0, LEE: 0}  # review casts nothing
     status, headers, body = post(
-        "/vote/cast", ballot.voter, "/vote", **fields, race_1="2", race_2="abstain"
+        "/vote/cast", ballot.voter, "/vote", **page_data(review)["hidden"], **selections
     )
     assert status == HTTPStatus.SEE_OTHER
     assert headers["Location"] == "/vote/done" and body == ""
     assert counts() == {ADA: 0, GRACE: 1, KIM: 0, LEE: 0}
     done = get("/vote/done", ballot.voter)[1]
-    assert "Your vote was recorded" in done
+    assert "Vote recorded" in done
     assert "Grace" not in done and "Mayor" not in done  # UC05-FR02
     assert "Voted" in get("/vote", ballot.voter)[1]
 
@@ -155,6 +226,16 @@ def test_voter_cannot_vote_in_races_outside_their_precinct(ballot: World) -> Non
     status, _, _ = cast(ballot, ballot.neighbor, race_1="1")
     assert status == HTTPStatus.SEE_OTHER
     assert counts() == {ADA: 1, GRACE: 0, KIM: 0, LEE: 0}
+
+
+def test_ballot_without_precinct_races_cannot_be_cast(ballot: World) -> None:
+    fields = ballot_form(ballot)
+    DBService.execute(text("DELETE FROM race_applicability WHERE precinct_id = 1"))
+
+    assert get("/vote/ballot?election_id=1", ballot.voter)[0] == HTTPStatus.CONFLICT
+    status, _, _ = post("/vote/cast", ballot.voter, "/vote", **fields)
+    assert status == HTTPStatus.CONFLICT
+    assert set(counts().values()) == {0}
 
 
 def test_nothing_links_a_voter_to_a_selection(ballot: World) -> None:
@@ -209,16 +290,6 @@ def test_closed_or_missing_ballot_rejects_votes(ballot: World) -> None:
     )
 
 
-def test_changed_ballot_revision_is_rejected(ballot: World) -> None:
-    fields = ballot_form(ballot)
-    fields["revision"] = str(int(fields["revision"]) + 1)
-    status, _, body = post(
-        "/vote/cast", ballot.voter, "/vote", **fields, race_1="1", race_2="3"
-    )
-    assert status == HTTPStatus.CONFLICT and "changed" in body
-    assert set(counts().values()) == {0}
-
-
 def test_voters_outside_the_eligibility_snapshot_cannot_vote(ballot: World) -> None:
     # Unassigned when the election started, so never eligible for it.
     with DBService.transaction() as db:
@@ -229,7 +300,7 @@ def test_voters_outside_the_eligibility_snapshot_cannot_vote(ballot: World) -> N
         )
     status, body = get("/vote/ballot?election_id=1", ballot.neighbor)
     assert status == HTTPStatus.NOT_FOUND and "not eligible" in body
-    assert "not eligible for any election" in get("/vote", ballot.neighbor)[1]
+    assert "No elections at this time" in get("/vote", ballot.neighbor)[1]
 
 
 @pytest.mark.parametrize("who", ["admin", "manager"])
@@ -242,7 +313,6 @@ def test_only_voters_can_vote(ballot: World, who: str) -> None:
         actor,
         "/vote",
         election_id="1",
-        revision="1",
         race_1="1",
         race_2="3",
     )

@@ -16,7 +16,6 @@ from db.initdb import read_config
 from models import schema as tables
 from models.dbservice import DBService
 from models.precincts.rules import database_now
-from services.internal.ballotService import build_snapshot
 
 DOMAIN = "example.com"
 DEMO_PASSWORD = "password"
@@ -25,6 +24,107 @@ OPEN_ELECTION = "Demo Iowa City Municipal Election"
 MYSQL_UNKNOWN_DATABASE = 1049
 ZIP_CODE = "52240"
 DISTRICTS = ("North", "South", "West")
+
+DEMO_ELECTIONS = (
+    (
+        OPEN_ELECTION,
+        "Open",
+        -1,
+        14,
+        "City Council At Large",
+        ("Robin Ellis", "Sam Reed"),
+        True,
+    ),
+    (
+        "Demo Iowa City School Board Election",
+        "Scheduled",
+        16,
+        17,
+        "School Board",
+        ("Jamie Brooks", "Drew Quinn"),
+        True,
+    ),
+    (
+        "Demo Iowa City Council Special Election",
+        "Scheduled",
+        21,
+        22,
+        "City Council District Seat",
+        ("Jess Monroe", "Frankie Vale"),
+        False,
+    ),
+    (
+        "Demo Johnson County Supervisor Election",
+        "Closed",
+        -30,
+        -29,
+        "County Supervisor",
+        ("Dana Lake", "Sky Rowan"),
+        True,
+    ),
+)
+
+DEMO_PROFILES = {
+    "Robin Ellis": {
+        "party_affiliation": "Independent",
+        "biography": "A neighborhood association volunteer and local librarian.",
+        "platform_summary": "Expand library hours and improve access to city services.",
+    },
+    "Sam Reed": {
+        "party_affiliation": "Nonpartisan",
+        "biography": "A small-business owner who serves on a local transportation committee.",
+        "platform_summary": "Improve bus frequency and repair sidewalks near schools.",
+    },
+    "Jamie Brooks": {
+        "party_affiliation": "Nonpartisan",
+        "biography": "A former elementary school teacher and current reading tutor.",
+        "platform_summary": "Expand literacy tutoring and support new teachers.",
+    },
+    "Drew Quinn": {
+        "party_affiliation": "Nonpartisan",
+        "biography": "A parent volunteer who helps coordinate after-school activities.",
+        "platform_summary": "Improve school transportation and expand after-school programs.",
+    },
+    "Jess Monroe": {
+        "party_affiliation": "Independent",
+        "biography": "A housing counselor who works with first-time renters.",
+        "platform_summary": "Increase affordable housing options and improve tenant services.",
+    },
+    "Frankie Vale": {
+        "party_affiliation": "Nonpartisan",
+        "biography": "A civil engineer who volunteers on neighborhood improvement projects.",
+        "platform_summary": "Prioritize street maintenance and improve neighborhood drainage.",
+    },
+    "Dana Lake": {
+        "party_affiliation": "Independent",
+        "biography": "A former county outreach coordinator who works with rural communities.",
+        "platform_summary": "Expand access to county health and emergency services.",
+    },
+    "Sky Rowan": {
+        "party_affiliation": "Independent",
+        "biography": "A local farmer and volunteer on a watershed advisory committee.",
+        "platform_summary": "Improve rural roads and support water quality projects.",
+    },
+}
+
+
+def _backfill_candidate_profiles(session: Session) -> None:
+    for election_name, _, _, _, race_name, names, _ in DEMO_ELECTIONS:
+        candidates = session.exec(
+            select(tables.Candidate)
+            .join(tables.Race)
+            .join(tables.Election)
+            .where(
+                col(tables.Election.name) == election_name,
+                col(tables.Race.name) == race_name,
+                col(tables.Candidate.name).in_(names),
+            )
+            .with_for_update()
+        ).all()
+        for candidate in candidates:
+            for field, value in DEMO_PROFILES[candidate.name].items():
+                if not (getattr(candidate, field) or "").strip():
+                    setattr(candidate, field, value)
 
 
 def _account(
@@ -56,7 +156,7 @@ def _account(
 
 
 def seed_demo() -> bool:
-    """Insert the demo in one transaction. Return false on an existing seed."""
+    """Insert the demo or fill missing profiles on an existing demo."""
     with DBService.transaction() as session:
         # Lock a seeded role first so simultaneous runs check the same marker.
         session.exec(
@@ -72,6 +172,7 @@ def seed_demo() -> bool:
             ).first()
             is not None
         ):
+            _backfill_candidate_profiles(session)
             return False
 
         role_ids = dict(
@@ -138,11 +239,6 @@ def seed_demo() -> bool:
                         office_email=f"office@{DOMAIN}",
                         office_mailing_address="1 Demo Square",
                     ),
-                    tables.PrecinctConstituency(
-                        precinct_id=precinct_id,
-                        constituency_id=constituency.constituency_id,
-                        elected_body="City Council",
-                    ),
                 ]
             )
             session.add_all(
@@ -181,45 +277,7 @@ def seed_demo() -> bool:
             )
         )
 
-        elections = (
-            (
-                OPEN_ELECTION,
-                "Open",
-                -1,
-                14,
-                "City Council At Large",
-                ("Robin Ellis", "Sam Reed"),
-                True,
-            ),
-            (
-                "Demo Iowa City School Board Election",
-                "Scheduled",
-                16,
-                17,
-                "School Board",
-                ("Jamie Brooks", "Drew Quinn"),
-                True,
-            ),
-            (
-                "Demo Iowa City Council Special Election",
-                "Scheduled",
-                21,
-                22,
-                "City Council District Seat",
-                ("Jess Monroe", "Frankie Vale"),
-                False,
-            ),
-            (
-                "Demo Johnson County Supervisor Election",
-                "Closed",
-                -30,
-                -29,
-                "County Supervisor",
-                ("Dana Lake", "Sky Rowan"),
-                True,
-            ),
-        )
-        for name, status, start, end, office, candidates, publish in elections:
+        for name, status, start, end, office, candidates, publish in DEMO_ELECTIONS:
             election = tables.Election(
                 name=name,
                 election_status=status,
@@ -249,11 +307,15 @@ def seed_demo() -> bool:
             session.add(race)
             session.flush()
             for order, candidate in enumerate(candidates):
+                profile = DEMO_PROFILES[candidate]
                 session.add(
                     tables.Candidate(
                         race_id=race.race_id,
                         name=candidate,
                         display_order=order,
+                        party_affiliation=profile["party_affiliation"],
+                        biography=profile["biography"],
+                        platform_summary=profile["platform_summary"],
                     )
                 )
             session.add_all(
@@ -273,20 +335,15 @@ def seed_demo() -> bool:
             )
             session.flush()
             if publish:
-                ballots = []
-                for precinct in participants:
-                    snapshot = build_snapshot(election, precinct, lock=False)
-                    ballots.append(
-                        tables.Ballot(
-                            election_id=election_id,
-                            precinct_id=precinct.precinct_id,
-                            snapshot=snapshot.model_dump(mode="json"),
-                            activation_start=election.start_date,
-                            activation_end=election.end_date,
-                        )
+                session.add_all(
+                    tables.Ballot(
+                        election_id=election_id,
+                        precinct_id=precinct.precinct_id,
+                        activation_start=election.start_date,
+                        activation_end=election.end_date,
                     )
-                # Snapshot reads detach records from the shared session.
-                session.add_all(ballots)
+                    for precinct in participants
+                )
             if start < 0:
                 session.add(
                     tables.ElectionEligibility(
@@ -349,7 +406,9 @@ def main() -> int:
         )
 
     if not created:
-        print(f"Demo data already exists in {schema}.")
+        print(
+            f"Demo data already exists in {schema}. Filled missing candidate profiles."
+        )
         return 0
 
     print(f"Seeded {schema} with four elections and three precincts.")

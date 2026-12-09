@@ -1,0 +1,121 @@
+<!doctype html>
+<!-- Design draft. No backend route serves this page. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Election results · Elections Center</title>
+    <link rel="stylesheet" href="../../styles.css" />
+  </head>
+  <body data-route="#/admin/results" data-screen-file="true">
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <template id="landing-template">
+      <section class="landing-hero" aria-label="Elections Center">
+        <div class="landing-copy">
+          <h1>Elections Center</h1>
+          <div class="landing-questions">
+            <details>
+              <summary>How do I get a ballot?</summary>
+              <p>
+                Create a voter profile and wait for approval. Once voting opens,
+                log in and open My ballot.
+              </p>
+            </details>
+            <details>
+              <summary>What will be on my ballot?</summary>
+              <p>
+                You’ll see the races for the polling precinct assigned to your
+                primary address.
+              </p>
+            </details>
+          </div>
+        </div>
+
+        <div class="landing-art" aria-hidden="true">
+          <div class="landing-illustration">
+            <span class="landing-ballot-paper"><i></i><i></i><i></i></span>
+            <span class="landing-ballot-top"></span>
+            <span class="landing-ballot-box"></span>
+          </div>
+        </div>
+      </section>
+    </template>
+    <div id="app">
+      <main class="snapshot" id="main" tabindex="-1">
+        <header class="page-heading">
+          <div class="heading-line">
+            <div>
+              <h1>Election results</h1>
+              <p>Browse completed elections and published totals by race.</p>
+            </div>
+          </div>
+        </header>
+        <section class="panel">
+          <header class="panel-head">
+            <div>
+              <h2>Completed elections</h2>
+            </div>
+          </header>
+          <div
+            class="table-wrap"
+            tabindex="0"
+            role="region"
+            aria-label="Election, Polling ended, Publication status, Action"
+          >
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Election</th>
+                  <th scope="col">Polling ended</th>
+                  <th scope="col">Publication status</th>
+                  <th scope="col">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>
+                    <strong>November Special Election</strong
+                    ><small>Iowa</small>
+                  </td>
+                  <td>Nov 17, 2026</td>
+                  <td>
+                    <span class="pill amber"><i></i>Awaiting declaration</span>
+                  </td>
+                  <td>Totals unavailable</td>
+                </tr>
+                <tr>
+                  <td>
+                    <strong>Minnesota November Special</strong
+                    ><small>Minnesota</small>
+                  </td>
+                  <td>Nov 17, 2026</td>
+                  <td>
+                    <span class="pill green"><i></i>Published</span>
+                  </td>
+                  <td>
+                    <a
+                      class="button quiet"
+                      href="../all/result-detail.html#/admin/result-detail/mn-special"
+                      >View results</a
+                    >
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+    <div
+      id="announcement"
+      class="sr-only"
+      role="status"
+      aria-atomic="true"
+    ></div>
+    <dialog id="confirmation" aria-labelledby="confirmation-title"></dialog>
+    <noscript
+      >This interactive wireframe needs JavaScript to display its
+      screens.</noscript
+    >
+  </body>
+</html>

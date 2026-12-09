@@ -25,5 +25,4 @@ from models.users.user import User
 from models.elections.participation import ElectionParticipation
 from models.precincts.assignment import EligibilitySnapshot
 from models.precincts.coverage import ZipCoverage
-from models.precincts.links import PrecinctConstituency
 from models.precincts.profile import PrecinctProfile

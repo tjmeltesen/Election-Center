@@ -74,6 +74,9 @@ def release_race(
     race = electionService.get_race(race_id)
     if race is None:
         return message_response("This race no longer exists.", HTTPStatus.NOT_FOUND)
+    blocked = electionService.release_blocker(race_id)
+    if blocked:
+        return message_response(blocked, HTTPStatus.CONFLICT)
     candidates = electionService.list_candidates(race_id)
 
     eligibility_models = ElectionEligibility.get_eligible_voters(race.election_id)

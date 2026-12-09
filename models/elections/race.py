@@ -69,7 +69,7 @@ class Race(SQLModel, table=True):
     @classmethod
     def create(cls, *, actor_user_id: int, **values: object) -> Self:
         """Create an unlinked race and return its stored ID and fields."""
-        from models.ballot_aggregation import lock_source_election
+        from models.elections.guards import lock_source_election
 
         data = RaceBase.model_validate(values)
         missing = {
@@ -86,7 +86,7 @@ class Race(SQLModel, table=True):
     @classmethod
     def update(cls, race_id: int, *, actor_user_id: int, **values: object) -> Self:
         """Modify a race's name or order and return its stored record."""
-        from models.ballot_aggregation import (
+        from models.elections.guards import (
             lock_source_election,
             require_editable_sources,
         )
@@ -110,7 +110,7 @@ class Race(SQLModel, table=True):
     @classmethod
     def remove(cls, race_id: int, *, actor_user_id: int) -> str:
         """Delete a race (candidates and precinct links go too), return its name."""
-        from models.ballot_aggregation import (
+        from models.elections.guards import (
             lock_source_election,
             require_editable_sources,
         )
@@ -157,7 +157,7 @@ class Race(SQLModel, table=True):
     @classmethod
     def list_for_election(cls, election_id: int) -> list[Self]:
         """Return all races in election display order, breaking ties by ID."""
-        from models.ballot_aggregation import positive_id
+        from models.elections.guards import positive_id
 
         return list(
             DBService.execute(
@@ -169,10 +169,17 @@ class Race(SQLModel, table=True):
 
     @classmethod
     def require_by_id(cls, race_id: int, *, lock: bool = False) -> Self:
-        from models.ballot_aggregation import positive_id
+        from models.elections.guards import positive_id
 
         query = select(cls).where(col(cls.race_id) == positive_id(race_id))
         record = DBService.execute(query.with_for_update() if lock else query).first()
         if record is None:
             raise ValueError("Race does not exist")
         return record
+
+
+def getCandidates(race: Race) -> list["Candidate"]:
+    """UC13.1 / UC13.2: candidates contesting this race (for ballot + profile)."""
+    from models.elections.candidate import Candidate
+
+    return Candidate.list_for_race_id(race.race_id)

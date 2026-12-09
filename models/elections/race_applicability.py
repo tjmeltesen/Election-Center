@@ -66,7 +66,7 @@ class RaceApplicability(SQLModel, table=True):
     @classmethod
     def create(cls, *, actor_user_id: int, **values: object) -> Self:
         """Link the race to a participating precinct in the same election."""
-        from models.ballot_aggregation import (
+        from models.elections.guards import (
             lock_source_election,
             require_editable_sources,
             require_participation,
@@ -88,7 +88,7 @@ class RaceApplicability(SQLModel, table=True):
     @classmethod
     def remove(cls, *, actor_user_id: int, **values: object) -> None:
         """Remove one explicit applicability link."""
-        from models.ballot_aggregation import (
+        from models.elections.guards import (
             lock_source_election,
             require_editable_sources,
             require_participation,
@@ -108,7 +108,7 @@ class RaceApplicability(SQLModel, table=True):
     @classmethod
     def list_for_precinct(cls, election_id: int, precinct_id: int) -> list[Self]:
         """Return a precinct's applicability links in race display order."""
-        from models.ballot_aggregation import positive_id
+        from models.elections.guards import positive_id
 
         return list(
             DBService.execute(

@@ -1,9 +1,8 @@
 """Protected Voter application review, evidence reads and final decisions."""
 
-from html import escape
 from http import HTTPStatus
 
-from controllers.base.rendering import render_page, template
+from controllers.base.rendering import page_response
 from controllers.base.response import Response
 from models.reviews import ReviewDetails, get_review
 from services.internal.documentStorage import read_document
@@ -22,12 +21,8 @@ DOCUMENT_CONTENT_TYPES = {
 
 
 def _message(status: HTTPStatus, message: str) -> Response:
-    return render_page(
-        "common/message.html",
-        status=status,
-        title="Application review",
-        heading="Application review",
-        message=escape(message),
+    return page_response(
+        "message", {"title": "Application review", "message": message}, status=status
     )
 
 
@@ -79,7 +74,8 @@ def review_request(
                 "Application review rejected: status=404 reason=application_not_found"
             )
             return _message(HTTPStatus.NOT_FOUND, "Application not found.")
-        return _render_review(request)
+        account = session.get_session(session_token)
+        return _render_review(request, account["role_name"] if account else "")
     except ValueError as error:
         logger.warning(
             "Application review rejected: status=409 reason=invalid_request_or_state",
@@ -93,44 +89,40 @@ def review_request(
         )
 
 
-def _render_review(request: ReviewDetails) -> Response:
-    document_template = template("profile_review/document.html")
-    documents: list[str] = []
+def _render_review(request: ReviewDetails, role: str = "") -> Response:
+    documents = []
     usable = len(request.evidence) == 2
     for number, evidence in enumerate(request.evidence, 1):
+        available = True
         try:
             read_document(evidence.document_reference, evidence.document_type)
-            document = template("profile_review/link.html").substitute(
-                request_id=request.request_id,
-                evidence_id=evidence.evidence_id,
-                number=number,
-                document_type=escape(evidence.document_type),
-            )
         except (OSError, ValueError):
             logger.exception(
                 "Evidence read failed: request_id=%s evidence_id=%s",
                 request.request_id,
                 evidence.evidence_id,
             )
-            usable = False
-            document = escape(f"Document {number} is missing or unreadable.")
-        documents.append(document_template.substitute(document=document))
-    return render_page(
-        "profile_review.html",
-        request_id=request.request_id,
-        name=escape(request.name),
-        email=escape(request.email),
-        phone=escape(request.phone or "Not provided"),
-        dob=escape(str(request.dob or "Not provided")),
-        street=escape(request.street or "Not provided"),
-        zip_code=escape(request.zip_code or "Not provided"),
-        documents="".join(documents),
-        approve_disabled="" if usable else "disabled",
-        evidence_message=(
-            "Both documents are available. Approve verifies both documents."
-            if usable
-            else "Two readable documents are required for approval. You may deny or leave Pending."
-        ),
+            usable = available = False
+        documents.append(
+            {
+                "number": number,
+                "evidence_id": evidence.evidence_id,
+                "available": available,
+            }
+        )
+    values = {
+        name: str(getattr(request, name) or "")
+        for name in ("name", "email", "phone", "dob", "street", "zip_code")
+    }
+    return page_response(
+        "request-review",
+        {
+            **values,
+            "role": role,
+            "request_id": request.request_id,
+            "documents": documents,
+            "can_approve": usable,
+        },
     )
 
 

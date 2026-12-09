@@ -4,6 +4,7 @@ Writes take the raw session_token and check the actor themselves.
 Expect ElectionValidationError (400/404/409), PermissionError, or anything else (503).
 """
 
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from http import HTTPStatus
 
@@ -13,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from models.auditing.audit import Audit
 from models.auditing.audit_action import AuditAction
 from models.auditing.election_audit import record_election
-from models.ballot_aggregation import lock_source_election
+from models.elections.guards import database_utc_now, lock_source_election
 from models.dbservice import DBService
 from models.elections import (
     ELECTION_EDITABLE_STATUSES,
@@ -28,15 +29,17 @@ from models.elections import (
     RaceApplicability,
     RaceInput,
 )
-from models.elections.errors import election_error, validation_error
+from models.elections.errors import RaceSetupInput, election_error, validation_error
 from models.geographic import City, Constituency, County, Precinct, State
 from services.security.electionValidation import (
     check_candidate_input,
     check_election_input,
     check_race_input,
     parsed_time,
+    valid_record_id,
 )
 from services.security.submissionValidation import parsed_date
+from services.timezones import CENTRAL_TIME_ZONE, central_to_utc
 
 DUPLICATE_ELECTION = "An election with this title already exists"
 DUPLICATE_RACE = "A race with this title already exists in this election"
@@ -59,14 +62,19 @@ def _resolve_manager(session_token: str | None) -> int:
     )
 
 
-# election form -> same-day polling window
+# Election form values become UTC before reaching the models.
 def _polling_window(clean: ElectionInput) -> tuple[datetime, datetime]:
     polling_day = parsed_date(clean.polling_date)
+    closing_day = parsed_date(clean.end_date) if clean.end_date else polling_day
     starts = parsed_time(clean.start_time)
     ends = parsed_time(clean.end_time)
-    if polling_day is None or starts is None or ends is None:
+    if polling_day is None or closing_day is None or starts is None or ends is None:
         raise ValueError("A checked election input is required")
-    return datetime.combine(polling_day, starts), datetime.combine(polling_day, ends)
+    start = datetime.combine(polling_day, starts)
+    end = datetime.combine(closing_day, ends)
+    if clean.time_zone == CENTRAL_TIME_ZONE:
+        return central_to_utc(start), central_to_utc(end)
+    return start, end
 
 
 # precinct ids as sorted unique numbers
@@ -109,8 +117,10 @@ def list_elections(
     status: str | None = None,
     polling_date: date | None = None,
     title: str | None = None,
+    *,
+    central_date: bool = False,
 ) -> list[Election]:
-    return Election.get_filtered(status, polling_date, title)
+    return Election.get_filtered(status, polling_date, title, central_date=central_date)
 
 
 # one election, None if it's gone
@@ -168,6 +178,105 @@ def create_election(data: ElectionInput, session_token: str | None) -> Election:
     except ValueError as error:
         raise validation_error(error) from None
     return election
+
+
+def create_election_setup(
+    data: ElectionInput, races: list[RaceSetupInput], session_token: str | None
+) -> Election:
+    """Save the election and its children, including their audit events, together."""
+    if not races:
+        return create_election(data, session_token)
+
+    with DBService.transaction():
+        election = create_election(data, session_token)
+        _save_setup_races(election.election_id, races, session_token, adding=True)
+        return election
+
+
+def update_election_setup(
+    election_id: int,
+    data: ElectionInput,
+    races: list[RaceSetupInput],
+    session_token: str | None,
+) -> tuple[Election, bool]:
+    if not races:
+        return update_election(election_id, data, session_token)
+
+    with DBService.transaction():
+        election, changed = update_election(election_id, data, session_token)
+        added = _save_setup_races(election_id, races, session_token)
+        return election, changed or added
+
+
+def _save_setup_races(
+    election_id: int,
+    races: list[RaceSetupInput],
+    session_token: str | None,
+    *,
+    adding: bool = False,
+) -> bool:
+    changed = False
+    for race_index, setup in enumerate(races):
+        race_path = f"races.{race_index}"
+        try:
+            if setup.existing_race_id:
+                race = (
+                    get_race(int(setup.existing_race_id))
+                    if not adding and valid_record_id(setup.existing_race_id)
+                    else None
+                )
+                if race is None or race.election_id != election_id:
+                    raise ElectionValidationError(
+                        {"save": "Select a race in this election"}
+                    )
+                if setup.race is not None:
+                    _, updated = update_race(
+                        race.race_id,
+                        setup.race,
+                        session_token,
+                    )
+                    changed |= updated
+            else:
+                race = create_race(
+                    replace(setup.race or RaceInput(), election_id=str(election_id)),
+                    session_token,
+                )
+                changed = True
+        except ElectionValidationError as error:
+            raise _setup_error(race_path, error) from None
+        for candidate_index, candidate in enumerate(setup.candidates):
+            try:
+                if candidate.existing_candidate_id:
+                    candidate_id = candidate.existing_candidate_id
+                    existing = (
+                        get_candidate(int(candidate_id))
+                        if setup.existing_race_id and valid_record_id(candidate_id)
+                        else None
+                    )
+                    if existing is None or existing.race_id != race.race_id:
+                        raise ElectionValidationError(
+                            {"save": "Select a candidate in this race"}
+                        )
+                    _, updated = update_candidate(
+                        existing.candidate_id, candidate, session_token
+                    )
+                    changed |= updated
+                else:
+                    create_candidate(
+                        replace(candidate, race_id=str(race.race_id)), session_token
+                    )
+                    changed = True
+            except ElectionValidationError as error:
+                raise _setup_error(
+                    f"{race_path}.candidates.{candidate_index}", error
+                ) from None
+    return changed
+
+
+def _setup_error(path: str, error: ElectionValidationError) -> ElectionValidationError:
+    return ElectionValidationError(
+        {f"{path}.{key}": value for key, value in error.errors.items()}, error.status
+    )
 
 
 # edits an election like create; gone is a 404, opened is a 409
@@ -272,17 +381,8 @@ def _lock_editable_election(
     return election
 
 
-# editable elections for the race dropdown
-def election_choices() -> list[tuple[int, str]]:
-    return [
-        (election.election_id, f"{election.name} ({election.start_date:%Y-%m-%d})")
-        for election in Election.get_filtered()
-        if election.election_status in ELECTION_EDITABLE_STATUSES
-    ]
-
-
 # city id -> label like "Iowa City (Johnson, IA)"
-def _city_labels() -> dict[int, str]:
+def _city_labels(*, full_state_name: bool = False) -> dict[int, str]:
     states = {state.state_id: state for state in State.get_all()}
     counties = {county.county_id: county for county in County.get_all()}
     labels: dict[int, str] = {}
@@ -292,28 +392,25 @@ def _city_labels() -> dict[int, str]:
             labels[city.city_id] = city.city_name
             continue
         state = states.get(county.state_id)
-        county_label = (
-            f"{county.county_name}, {state.state_code}"
-            if state is not None
-            else county.county_name
-        )
+        county_label = county.county_name
+        if state is not None:
+            state_label = state.state_code
+            if full_state_name:
+                state_label = f"{state.state_name} ({state.state_code})"
+            county_label = f"{county_label}, {state_label}"
         labels[city.city_id] = f"{city.city_name} ({county_label})"
     return labels
 
 
-# precinct dropdown choices, labeled with their city
-def precinct_choices() -> list[tuple[int, str]]:
-    cities = _city_labels()
-    choices = []
+def precinct_groups() -> dict[str, list[tuple[int, str]]]:
+    cities = _city_labels(full_state_name=True)
+    groups: dict[str, list[tuple[int, str]]] = {}
     for precinct in Precinct.get_all():
-        city_label = cities.get(precinct.city_id, "")
-        label = (
-            f"{precinct.precinct_name} - {city_label}"
-            if city_label
-            else precinct.precinct_name
+        geography = cities.get(precinct.city_id, "Other precincts")
+        groups.setdefault(geography, []).append(
+            (precinct.precinct_id, precinct.precinct_name)
         )
-        choices.append((precinct.precinct_id, label))
-    return choices
+    return groups
 
 
 # ---------------------------------------------------------------------------
@@ -524,20 +621,6 @@ def constituency_choices() -> list[tuple[int, str]]:
     return choices
 
 
-# races in editable elections for the candidate dropdown
-def race_choices(election_id: int | None = None) -> list[tuple[int, str]]:
-    elections = {
-        election.election_id: election
-        for election in Election.get_filtered()
-        if election.election_status in ELECTION_EDITABLE_STATUSES
-    }
-    return [
-        (race.race_id, f"{race.name} - {elections[race.election_id].name}")
-        for race in Race.get_filtered(election_id)
-        if race.election_id in elections
-    ]
-
-
 # ---------------------------------------------------------------------------
 # candidate profiles
 # ---------------------------------------------------------------------------
@@ -545,7 +628,7 @@ def race_choices(election_id: int | None = None) -> list[tuple[int, str]]:
 
 # candidates in a race, A to Z
 def list_candidates(race_id: int) -> list[Candidate]:
-    return sorted(Candidate.list_for_race(race_id), key=lambda row: row.name.lower())
+    return sorted(Candidate.list_for_race_id(race_id), key=lambda row: row.name.lower())
 
 
 # one candidate, None if they're gone
@@ -592,7 +675,7 @@ def create_candidate(data: CandidateInput, session_token: str | None) -> Candida
             Race.update(
                 race_id,
                 actor_user_id=actor_user_id,
-                unopposed=len(Candidate.list_for_race(race_id)) < 2,
+                unopposed=len(Candidate.list_for_race_id(race_id)) < 2,
             )
             record_election(
                 actor_user_id=actor_user_id,
@@ -735,9 +818,8 @@ def release_blocker(race_id: int) -> str | None:
     election = Election.get_by_id(election_id) if election_id is not None else None
     if election is None:
         return None
-    # commented out because the model has no mechanism for this
-    # if election.end_date < datetime.now():
-    #     return "This race cannot be released because its election hasn't closed."
+    if election.end_date > database_utc_now():
+        return "Results can be released once the election closes."
     return None
 
 
@@ -809,7 +891,7 @@ def _delete_candidate(candidate_id: int, actor_user_id: int) -> str:
     Race.update(
         race.race_id,
         actor_user_id=actor_user_id,
-        unopposed=len(Candidate.list_for_race(race.race_id)) < 2,
+        unopposed=len(Candidate.list_for_race_id(race.race_id)) < 2,
     )
     record_election(
         actor_user_id=actor_user_id,

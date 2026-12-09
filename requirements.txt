@@ -8,3 +8,4 @@ pymysql
 sqlmodel
 Pillow
 pypdf
+tzdata

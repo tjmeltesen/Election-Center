@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Edit profile · Elections Center</title>
+    <link rel="stylesheet" href="/ui/styles.css" />
+
+    <link rel="stylesheet" href="/ui/connected.css" />
+    <script defer src="/ui/app.js"></script>
+    <script defer src="/ui/operations.js"></script>
+    <script defer src="/ui/people.js"></script>
+    <script defer src="/ui/ballots.js"></script>
+    <script defer src="/ui/voter.js"></script>
+    <script id="page-data" type="application/json">
+      <!--PAGE_DATA-->
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <div class="layout">
+      <header class="site-header">
+        <div class="site-container site-header-inner">
+          <a class="brand" href="/"
+            ><span class="brand-mark" aria-hidden="true"></span>Elections
+            Center</a
+          >
+          <div class="site-account-actions" data-public="">
+            <a class="site-login" href="/login_form.html">Log in</a
+            ><a class="button primary" href="/register_form.html"
+              >Create account</a
+            >
+          </div>
+          <details class="account-menu" data-authenticated="" hidden>
+            <summary>
+              <span class="account-name"
+                ><strong data-account-name=""></strong
+                ><small data-account-role=""></small
+              ></span>
+            </summary>
+            <div class="account-links">
+              <a href="/account_settings">My profile</a
+              ><a href="/logout">Sign out</a>
+            </div>
+          </details>
+        </div>
+        <nav
+          class="site-container site-nav account-navigation"
+          aria-label="Elections Center navigation"
+        >
+          <ul class="nav nav-tabs">
+            <li data-public=""><a class="nav-link" href="/">Home</a></li>
+            <li data-roles="Administrator,Poll Manager,Voter" hidden>
+              <a class="nav-link" href="/home">Overview</a>
+            </li>
+            <li data-roles="Administrator,Poll Manager" hidden>
+              <a class="nav-link" href="/elections">Elections</a>
+            </li>
+            <li data-roles="Administrator" hidden>
+              <a class="nav-link" href="/geography">Geography</a>
+            </li>
+            <li data-roles="Administrator,Poll Manager" hidden>
+              <a class="nav-link" href="/ballots">Ballots</a>
+            </li>
+            <li data-roles="Administrator,Poll Manager" hidden>
+              <a class="nav-link" href="/voters">Voter directory</a>
+            </li>
+            <li data-roles="Administrator,Poll Manager" hidden>
+              <a class="nav-link" href="/users">User accounts</a>
+            </li>
+            <li data-roles="Voter" hidden>
+              <a class="nav-link" href="/vote">My ballot</a>
+            </li>
+          </ul>
+        </nav>
+      </header>
+      <main id="main" tabindex="-1">
+        <aside id="page-message" class="notice" role="status" hidden>
+          <div>
+            <strong>Elections Center</strong>
+            <p></p>
+          </div>
+        </aside>
+        <aside
+          id="page-errors"
+          class="notice error"
+          role="alert"
+          tabindex="-1"
+          hidden
+        >
+          <div>
+            <strong>Please check these details</strong>
+            <ul></ul>
+          </div>
+        </aside>
+        <header class="page-heading">
+          <div class="back">
+            <a class="back-link" href="/account_settings">Back to My profile</a>
+          </div>
+          <h1>Edit profile</h1>
+        </header>
+        <section class="panel">
+          <form action="/users/update" method="post">
+            <input name="csrf_token" type="hidden" />
+            <input name="section" type="hidden" />
+            <div class="form-grid" data-profile-fields></div>
+            <div class="actions">
+              <button class="button primary" type="submit">Save changes</button
+              ><a class="button secondary" href="/account_settings">Cancel</a>
+            </div>
+            <p class="form-error" role="alert" tabindex="-1"></p>
+          </form>
+        </section>
+        <template id="profile-confirmation-template">
+            <dialog id="confirm-profile-save" aria-labelledby="confirm-profile-title">
+              <h2 id="confirm-profile-title">Confirm changes</h2>
+              <label class="field">
+                <span>Current password</span>
+                <input name="password" type="password" autocomplete="current-password"
+                  aria-describedby="profile-password-error" required disabled autofocus />
+              </label>
+              <p id="profile-password-error" class="field-error" role="alert" hidden></p>
+              <div class="actions">
+                <button class="button primary" type="submit">Confirm and save</button>
+                <button class="button secondary" type="button" data-cancel-profile-save>Cancel</button>
+              </div>
+            </dialog>
+        </template>
+        <template id="edit-account" data-title="Change account details">
+          <div>
+            <h2>Current account details</h2>
+            <dl class="facts">
+              <div><dt>Full name</dt><dd data-profile="name"></dd></div>
+              <div><dt>Date of birth</dt><dd data-profile="dob"></dd></div>
+              <div><dt>Email</dt><dd data-profile="email"></dd></div>
+              <div><dt>Phone</dt><dd data-profile="phone"></dd></div>
+              <div><dt>Phone carrier</dt><dd data-profile="carrier"></dd></div>
+            </dl>
+            <fieldset class="form-grid">
+              <legend>Edit account details</legend>
+              <label class="field">
+                <span>Email</span>
+                <input name="email" type="email" autocomplete="email" required />
+              </label>
+              <label class="field">
+                <span>Phone</span>
+                <input name="phone" type="tel" autocomplete="tel" />
+              </label>
+              <label class="field">
+                <span>Phone carrier</span>
+                <select name="carrier"></select>
+              </label>
+            </fieldset>
+          </div>
+        </template>
+        <template id="edit-address" data-title="Change address">
+          <div>
+            <h2>Current address</h2>
+            <p data-current-address></p>
+            <p data-current-zip></p>
+            <fieldset>
+              <legend>New address</legend>
+              <label class="field">
+                <span>New street address</span>
+                <input name="address" type="text" autocomplete="street-address" required />
+              </label>
+              <label class="field">
+                <span>New ZIP code</span>
+                <input name="zip_code" type="text" pattern="[0-9]{5}" inputmode="numeric" required />
+              </label>
+              <label class="field">
+                <span>New ZIP+4 extension (optional)</span>
+                <input name="zip_plus4" type="text" pattern="[0-9]{4}" inputmode="numeric" />
+              </label>
+            </fieldset>
+          </div>
+        </template>
+        <template id="edit-password" data-title="Change password">
+          <div class="profile-password-fields">
+            <label class="field">
+              <span>Current password</span>
+              <input name="password" type="password" autocomplete="current-password" required />
+            </label>
+            <label class="field">
+              <span>New password</span>
+              <input name="new_password" type="password" minlength="7" autocomplete="new-password" required />
+            </label>
+            <label class="field">
+              <span>Confirm new password</span>
+              <input name="confirm_password" type="password" minlength="7" autocomplete="new-password" required />
+            </label>
+          </div>
+        </template>
+      </main>
+      <footer class="site-container preview-footer">
+        <a class="brand" href="/">Elections Center</a>
+        <nav class="quick-links" aria-label="Quick links">
+          <h2>Quick links</h2>
+          <a href="/voting-guide">Voting guide</a><a href="/help">Help</a>
+        </nav>
+      </footer>
+    </div>
+    <noscript
+      >JavaScript is required to load election data and submit election
+      workflows.</noscript
+    >
+  </body>
+</html>

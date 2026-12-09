@@ -89,7 +89,7 @@ def require_unfrozen(precinct_id: int) -> None:
             {
                 "save": (
                     "This precinct participates in an election that has started "
-                    f"({names}); its ZIP+4 coverage and constituency links "
+                    f"({names}); its ZIP+4 coverage and constituency assignments "
                     "cannot change until the election ends"
                 )
             },
