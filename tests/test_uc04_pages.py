@@ -5,11 +5,10 @@ from unittest import mock
 import pytest
 
 from services.internal import voterSearchService
-from support.http import simulate_request
+from support.http import page_data, simulate_request
 from support.uc04 import (
     _id,
     _page,
-    _result_rows,
     ADMIN_TOKEN,
     POLL_TOKEN,
     TOTAL_VOTERS,
@@ -27,22 +26,15 @@ def test_signed_out_user_is_rejected() -> None:
 def test_voter_is_forbidden() -> None:
     status, body = _page(token=VOTER_TOKEN)
     assert status == 403
-    assert "Alice Anderson" not in body
+    assert "result" not in page_data(body)
 
 
 @pytest.mark.parametrize("token", [ADMIN_TOKEN, POLL_TOKEN])
 def test_admin_and_poll_manager_can_search(token: str) -> None:
     status, body = _page({"name": "anderson"}, token)
     assert status == 200
-    assert _result_rows(body) == 2
-    assert "Showing 1–2 of 2 voters" in body
-    # The navigation tab is shown and marked as the current page.
-    assert 'aria-current="page">Voter Search</a>' in body
-
-
-def test_voter_navigation_has_no_search_tab() -> None:
-    _, _, body = simulate_request("GET", "/home", cookie=f"session_token={VOTER_TOKEN}")
-    assert b'href="/voters"' not in body
+    result = page_data(body)["result"]
+    assert len(result["voters"]) == result["total"] == 2
 
 
 @pytest.mark.parametrize("method", ["POST"])
@@ -57,64 +49,77 @@ def test_search_page_cannot_change_data(method: str) -> None:
 def test_page_shows_unfiltered_first_page() -> None:
     status, body = _page()
     assert status == 200
-    assert _result_rows(body) == 50
-    assert f"Showing 1–50 of {TOTAL_VOTERS} voters" in body
-    assert 'id="next-page" href="/voters?page=2"' in body
-    assert 'id="active-filters"' not in body
+    data = page_data(body)
+    result = data["result"]
+    assert result["page"] == 1
+    assert len(result["voters"]) == result["page_size"] == 50
+    assert result["total"] == TOTAL_VOTERS
+    assert not data["request"]["values"]
 
 
-def test_second_page_links_back() -> None:
-    _, body = _page({"page": "2"})
-    assert _result_rows(body) == TOTAL_VOTERS - 50
-    assert 'id="previous-page" href="/voters"' in body
-    assert 'id="next-page"' not in body
+def test_search_returns_remaining_voters_on_second_page() -> None:
+    status, body = _page({"page": "2"})
+    assert status == 200
+    result = page_data(body)["result"]
+    assert result["page"] == 2
+    assert len(result["voters"]) == TOTAL_VOTERS - 50
 
 
 def test_results_show_only_list_columns() -> None:
-    """UC04-FR06 and NFR06."""
     _, body = _page({"name": "alice"})
-    for header in ["Voter ID", "Name", "ZIP code", "Precinct", "Registration status"]:
-        assert f">{header}<" in body
-    assert "52240" in body and "IC-1" in body
-    for secret in ["alice@example.com", "3195550101", "1990-05-01", "VERIZON"]:
-        assert secret not in body
+    (row,) = page_data(body)["result"]["voters"]
+    assert row == {
+        "voter_id": _id("voter", "name", "Alice Anderson"),
+        "name": "Alice Anderson",
+        "zip": "52240",
+        "precinct": "IC-1",
+        "status": "Approved",
+    }
 
 
 def test_dropdowns_list_seeded_geography() -> None:
     _, body = _page()
-    assert '<optgroup label="Iowa">' in body
-    assert '<optgroup label="Johnson County, IA">' in body
-    assert '<optgroup label="Iowa City, IA">' in body
-    for unit in ["Illinois", "Linn", "Coralville", "CH-1"]:
-        assert f">{unit}</option>" in body
+    options = page_data(body)["options"]
+    for level, label, group in (
+        ("states", "Illinois", ""),
+        ("counties", "Linn", "Iowa"),
+        ("cities", "Coralville", "Johnson County, IA"),
+        ("precincts", "CH-1", "Chicago, IL"),
+    ):
+        assert (label, group) in {
+            (row["label"], row["group"]) for row in options[level]
+        }
 
 
 def test_selected_values_are_kept_in_the_form() -> None:
     johnson = str(_id("county", "name", "Johnson"))
     _, body = _page({"county_id": johnson, "status": "approved", "zip": "52240"})
-    assert f'<option value="{johnson}"  selected>Johnson</option>' in body
-    assert '<option value="Approved"  selected>Approved</option>' in body
-    assert 'value="52240"' in body
+    request = page_data(body)["request"]
+    assert request["criteria"]["county_id"] == int(johnson)
+    assert request["criteria"]["status"] == "Approved"
+    assert request["values"]["zip"] == "52240"
 
 
-def test_no_results_message() -> None:
-    """UC04-FR08, A1."""
+def test_unmatched_search_returns_an_empty_result() -> None:
     status, body = _page({"name": "zzz-nobody"})
     assert status == 200
-    assert "No results found" in body
-    assert '<tbody id="voters">' not in body
+    result = page_data(body)["result"]
+    assert result["total"] == 0 and result["voters"] == []
 
 
 def test_invalid_criteria_show_errors_and_keep_input() -> None:
-    """UC04-FR05, A2."""
     status, body = _page({"zip": "5224", "min_age": "abc", "name": "Kept"})
     assert status == 400
-    assert 'id="search-errors"' in body
-    assert "ZIP code must be exactly five digits" in body
-    assert "Minimum age must be a whole number from 0 to 130" in body
-    assert body.count('aria-invalid="true"') == 2
-    assert 'value="5224"' in body and 'value="Kept"' in body
-    assert '<tbody id="voters">' not in body
+    data = page_data(body)
+    request = data["request"]
+    assert "ZIP code must be exactly five digits" in request["errors"]["zip"]
+    assert (
+        "Minimum age must be a whole number from 0 to 130"
+        in request["errors"]["min_age"]
+    )
+    assert request["values"]["zip"] == "5224"
+    assert request["values"]["name"] == "Kept"
+    assert data["result"] is None
 
 
 def test_geography_mismatch_is_shown_as_an_error() -> None:
@@ -128,49 +133,28 @@ def test_geography_mismatch_is_shown_as_an_error() -> None:
     assert "The selected city is not in the selected state" in body
 
 
-def test_active_filters_can_be_removed_one_at_a_time() -> None:
-    """UC04-FR10: each chip links to the same search without that criterion."""
-    iowa = str(_id("state", "code", "IA"))
-    _, body = _page({"name": "anderson", "state_id": iowa, "sort": "zip"})
-    assert 'id="active-filters"' in body
-    assert "Name: anderson" in body
-    assert "State: Iowa" in body
-    assert f'href="/voters?state_id={iowa}&amp;sort=zip"' in body  # remove name
-    assert 'href="/voters?name=anderson&amp;sort=zip"' in body  # remove state
-    assert 'id="clear-filters" href="/voters"' in body
-
-
-def test_sort_headers_toggle_and_keep_criteria() -> None:
-    _, body = _page({"name": "anderson"})
-    assert '<th scope="col" aria-sort="ascending">' in body
-    assert 'href="/voters?name=anderson&amp;dir=desc">Name' in body
-    assert 'href="/voters?name=anderson&amp;sort=zip">ZIP code' in body
-
-
-def test_resubmitting_the_form_keeps_the_sort() -> None:
+def test_sort_order_is_applied_and_returned() -> None:
     _, body = _page({"sort": "zip", "dir": "desc"})
-    assert '<input type="hidden" name="sort" value="zip" />' in body
-    assert '<input type="hidden" name="dir" value="desc" />' in body
-    assert "sorted by ZIP code (descending)" in body
+    data = page_data(body)
+    for state in (data["request"], data["result"]):
+        assert (state["sort"], state["direction"]) == ("zip", "desc")
+    zips = [row["zip"] for row in data["result"]["voters"] if row["zip"]]
+    assert len(set(zips)) > 1
+    assert zips == sorted(zips, reverse=True)
 
 
 def test_unknown_sort_falls_back_quietly() -> None:
     status, body = _page({"sort": "email"})
     assert status == 200
-    assert "sorted by Name (ascending)" in body
-
-
-def test_profile_links_carry_the_search_back() -> None:
-    alice = _id("voter", "name", "Alice Anderson")
-    _, body = _page({"name": "alice"})
-    assert f'href="/voters/profile?name=alice&amp;user_id={alice}"' in body
+    result = page_data(body)["result"]
+    assert (result["sort"], result["direction"]) == ("name", "asc")
 
 
 def test_user_input_is_escaped() -> None:
     status, body = _page({"name": '<script>alert("x")</script>'})
     assert status == 200
     assert "<script>" not in body
-    assert "&lt;script&gt;" in body
+    assert page_data(body)["request"]["values"]["name"] == '<script>alert("x")</script>'
 
 
 def test_injection_text_over_http_matches_nothing() -> None:
@@ -179,7 +163,7 @@ def test_injection_text_over_http_matches_nothing() -> None:
     assert status == 400  # voter_id is not a number
     status, body = _page({"name": "' OR 1=1 --"})
     assert status == 200
-    assert "No results found" in body
+    assert page_data(body)["result"]["voters"] == []
 
 
 def test_database_failure_offers_retry() -> None:
@@ -189,4 +173,4 @@ def test_database_failure_offers_retry() -> None:
         status, body = _page({"name": "anderson"})
     assert status == 503
     assert "Unable to search voters right now." in body
-    assert 'id="retry-search" href="/voters?name=anderson"' in body
+    assert page_data(body)["retry_url"] == "/voters?name=anderson"

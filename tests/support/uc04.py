@@ -1,7 +1,6 @@
 """UC04 fixtures and reusable assertions for public API tests."""
 
 from datetime import date
-from html import unescape
 from typing import Any
 from urllib.parse import urlencode
 import uuid
@@ -17,7 +16,7 @@ from models.users.user import User
 from models.voter_search import search_voters, VoterSearchCriteria
 from services.security.hashing import hash_password
 from support.database import reset_test_data
-from support.http import simulate_request
+from support.http import page_data, simulate_request
 from support.records import account
 
 PASSWORD_HASH = hash_password("plan-password", bytes.fromhex("44" * 16))
@@ -297,11 +296,6 @@ def _page(
     return status, body.decode("utf-8")
 
 
-def _result_rows(body: str) -> int:
-    tbody = body.split('<tbody id="voters">', 1)
-    return tbody[1].split("</tbody>", 1)[0].count("<tr>") if len(tbody) == 2 else 0
-
-
 def _profile(
     user_id: int | str, token: str | None = ADMIN_TOKEN, **search: str
 ) -> tuple[int, str]:
@@ -315,11 +309,7 @@ def _profile(
 
 
 def _fields(body: str) -> dict[str, str]:
-    """dt/dd pairs from the profile, unescaped."""
-    section = body.split('<dl id="voter-profile">', 1)[1].split("</dl>", 1)[0]
-    labels = [part.split("</dt>", 1)[0] for part in section.split("<dt>")[1:]]
-    values = [part.split("</dd>", 1)[0] for part in section.split("<dd>")[1:]]
-    return {unescape(k): unescape(v) for k, v in zip(labels, values)}
+    return {field["label"]: field["value"] for field in page_data(body)["fields"]}
 
 
 def _audit(token: str = ADMIN_TOKEN) -> list[Audit]:

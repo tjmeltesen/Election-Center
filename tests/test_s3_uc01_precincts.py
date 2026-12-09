@@ -157,7 +157,7 @@ def test_create_precinct_with_missing_contact_saves_nothing(world: World) -> Non
         **{**PROFILE, "office_phone": ""},
     )
     assert status == HTTPStatus.BAD_REQUEST
-    assert "Nothing was saved" in body
+    assert "office_phone" in page_data(body)["errors"]
     count = DBService.execute(text("SELECT COUNT(*) FROM precinct")).scalar_one()
     assert count == 2
 

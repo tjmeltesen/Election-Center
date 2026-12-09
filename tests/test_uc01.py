@@ -122,7 +122,9 @@ def test_reviewer_can_inspect_without_deciding() -> None:
     )
     assert status == 200 and b"Quiet Applicant" in body
     assert b"quiet-applicant@example.com" in body
-    assert b"Document 1" in body and b"Document 2" in body
+    documents = page_data(body)["documents"]
+    assert [document["number"] for document in documents] == [1, 2]
+    assert all(document["available"] for document in documents)
     assert ("Cache-Control", "no-store") in headers
     evidence = DBService.execute(
         select(IdentificationEvidence).where(
@@ -251,12 +253,15 @@ def test_reviewer_saves_decision_and_notifies(
     )
     _, headers, body = _login(email)
     assert bool(_session_cookie(headers)) == (decision == "Approve")
-    assert (b"Welcome," if decision == "Approve" else b"has been denied") in body
+    if decision == "Approve":
+        assert page_data(body)["role"] == "Voter"
+    else:
+        assert b"has been denied" in body
 
 
 def test_approved_voter_signs_in_with_voter_access() -> None:
     status, headers, body = _login("approved-voter@example.com")
-    assert status == 200 and b"Welcome," in body
+    assert status == 200 and page_data(body)["role"] == "Voter"
     cookie = _session_cookie(headers)
     assert cookie
     assert simulate_request("GET", "/users", cookie=cookie)[0] == 403
@@ -365,7 +370,10 @@ def test_missing_evidence_blocks_approval_but_allows_pending_or_denial(
         f"/requests/review?request_id={request_id}",
         cookie=f"session_token={POLL_TOKEN}",
     )
-    assert status == 200 and b"missing or unreadable" in body and b"disabled" in body
+    assert status == 200
+    data = page_data(body)
+    assert data["can_approve"] is False
+    assert any(not document["available"] for document in data["documents"])
     assert _decide(email, "Approve")[0] in (400, 409)
     assert _user(email).account_status == "Pending"
     assert _audit_count(int(_user(email).user_id or 0)) == before

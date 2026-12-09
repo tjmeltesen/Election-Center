@@ -18,7 +18,6 @@ from support.uc05 import (
     _get,
     _id,
     _post,
-    _td,
     DELETE,
     DENIED,
     EDIT,
@@ -42,30 +41,28 @@ def test_administrator_opens_each_level_and_sees_its_units() -> None:
 
 
 def test_lists_filter_by_parent_and_reject_bad_filters() -> None:
-    state = _id("state", "Iowa")
-    county = _id("county", "Johnson")
+    status, body = _get("/geography")
+    assert status == 200 and page_data(body)["level"] == "state"
+    for level, parent_level, parent, expected in (
+        ("county", "state", "Iowa", {"Johnson", "Linn", "Tempshire"}),
+        ("city", "county", "Johnson", {"Iowa City", "Coralville"}),
+        ("precinct", "city", "Iowa City", {"Precinct 1", "Precinct 2"}),
+        ("constituency", "city", "Iowa City", {"District 1", "District 2"}),
+    ):
+        parent_id = _id(parent_level, parent)
+        status, body = _get(f"/geography?level={level}&{parent_level}_id={parent_id}")
+        assert status == 200
+        data = page_data(body)
+        assert data[f"{parent_level}_id"] == str(parent_id)
+        assert {
+            row[UNITS[level].name] for row in data[LEVEL_PLURALS[level]]
+        } == expected
     city = _id("city", "Iowa City")
-    _, body = _get("/geography")
-    assert b'id="level-heading">States<' in body
-    assert f'href="/geography?level=county&amp;state_id={state}"'.encode() in body
-    _, body = _get(f"/geography?level=county&state_id={state}")
-    assert _td("Johnson") in body and _td("Linn") in body and _td("Douglas") not in body
-    assert f'href="/geography?level=city&amp;county_id={county}"'.encode() in body
-    _, body = _get(f"/geography?level=city&county_id={county}")
-    assert _td("Iowa City") in body and _td("Omaha") not in body
-    assert f'href="/geography?level=precinct&amp;city_id={city}"'.encode() in body
-    assert f'href="/geography?level=constituency&amp;city_id={city}"'.encode() in body
-    _, body = _get(f"/geography?level=precinct&city_id={city}")
-    assert _td("Precinct 2") in body and _td("Precinct 3") not in body
-    assert b'aria-label="Selected geography"' in body
-    assert f'href="/geography?level=constituency&amp;city_id={city}"'.encode() in body
-    assert f'href="{NEW}?level=precinct&amp;parent_id={city}"'.encode() in body
-    _, body = _get(f"{NEW}?level=precinct&parent_id={city}")
-    assert f'<option value="{city}" selected>'.encode() in body
-    assert f'href="/geography?level=precinct&amp;city_id={city}"'.encode() in body
+    status, body = _get(f"{NEW}?level=precinct&parent_id={city}")
+    assert status == 200 and page_data(body)["data"]["parent_id"] == str(city)
     for bad in ("abc", "0", "-1", "1 OR 1=1"):
         status, body = _get(f"/geography?level=county&state_id={bad}")
-        assert status == 400 and b'id="geography-rows"' not in body
+        assert status == 400 and not page_data(body).get("counties")
 
 
 def test_geography_reads_and_writes_require_an_administrator() -> None:
@@ -80,7 +77,9 @@ def test_geography_reads_and_writes_require_an_administrator() -> None:
     for token, expected in DENIED:
         for url in pages:
             status, body = _get(url, token)
-            assert status == expected and b"Iowa" not in body and b"csrf" not in body
+            assert status == expected
+            assert "Iowa" not in str(page_data(body))
+            assert not page_data(body).get("csrf_token")
         assert [_post(p, f, token)[0] for p, f in forms.items()] == [expected] * 3
     assert _dump() == before
 
@@ -90,12 +89,21 @@ def test_add_saves_each_level_under_its_parent(level: str) -> None:
     u = UNITS[level]
     status, body = _post(NEW, _add(level, "  New   Name "))
     unit = _id(level, "New Name")
-    assert status == 201 and f"{u.label} added".encode() in body
+    assert status == 201
+    data = page_data(body)
+    assert (data["level"], data["outcome"], data["name"]) == (
+        level,
+        "added",
+        "New Name",
+    )
     if level == "state":
         assert _col(level, unit, "state_code") == "UT"
     else:
         assert _col(level, unit, u.parent_column) == _id(u.parent_level, u.default)
-    assert _td("New Name") in _get(f"/geography?level={level}")[1]
+    _, listing = _get(f"/geography?level={level}")
+    assert "New Name" in [
+        row[u.name] for row in page_data(listing)[LEVEL_PLURALS[level]]
+    ]
 
 
 @pytest.mark.parametrize(
@@ -112,8 +120,10 @@ def test_add_saves_each_level_under_its_parent(level: str) -> None:
 def test_invalid_input_is_highlighted_and_nothing_is_saved(level, change, message):
     before = _dump()
     status, body = _post(NEW, {**_add(level, "Valid Name"), **change})
-    assert status == 400 and message in body
-    assert b'aria-invalid="true"' in body and b"highlighted fields" in body
+    assert status == 400
+    assert any(
+        message.decode() in error for error in page_data(body)["errors"].values()
+    )
     assert _dump() == before
 
 
@@ -121,7 +131,7 @@ def test_invalid_input_is_highlighted_and_nothing_is_saved(level, change, messag
 def test_duplicates_are_rejected_but_other_parents_are_allowed(level: str) -> None:
     u, before = UNITS[level], _dump()
     status, body = _post(NEW, _add(level, u.existing.upper()))
-    assert status == 409 and b'id="name-error">' + u.duplicate in body
+    assert status == 409 and u.duplicate.decode() in page_data(body)["errors"]["name"]
     status, body = _post(EDIT, _edit(level, _id(level, u.existing), u.sibling.lower()))
     assert status == 409 and u.duplicate in body
     if level == "state":
@@ -138,13 +148,13 @@ def test_edit_renames_and_reports_no_change(level: str) -> None:
     unit = _id(level, u.existing)
     parent = _col(level, unit, u.parent_column) if u.parent_column else None
     status, body = _post(EDIT, _edit(level, unit, "Renamed"))
-    assert status == 200 and f"{u.label} Renamed was updated.".encode() in body
+    assert status == 200
+    data = page_data(body)
+    assert (data["outcome"], data["name"]) == ("updated", "Renamed")
     assert _col(level, unit, u.name) == "Renamed"
     assert not u.parent_column or _col(level, unit, u.parent_column) == parent
-    assert (
-        f"{u.label} not changed".encode()
-        in _post(EDIT, _edit(level, unit, " Renamed "))[1]
-    )
+    status, body = _post(EDIT, _edit(level, unit, " Renamed "))
+    assert status == 200 and page_data(body)["outcome"] == "unchanged"
     assert _post(EDIT, _edit(level, unit, "RENAMED"))[0] == 200
     assert _col(level, unit, u.name) == "RENAMED" and len(_events()) == 2
 
@@ -174,22 +184,22 @@ def test_a_precinct_maps_to_a_constituency_in_its_own_city() -> None:
     precinct, p1 = _id("precinct", "Precinct 2"), _id("precinct", "Precinct 1")
     d1, d2 = (_id("constituency", f"District {n}", "Iowa City") for n in (1, 2))
     _, form = _get(f"{EDIT}?level=precinct&unit_id={precinct}")
-    assert f'value="{d1}"'.encode() in form and f'value="{d2}"'.encode() in form
-    foreign = _id("constituency", "District 1", "Omaha")
-    assert f'<option value="{foreign}"'.encode() not in form
-    assert b'<option value="">Not mapped</option>' in form
-    for target, shown, count in (
-        (d2, "District 2", 1),
-        (d1, "District 1", 2),
-        ("", "Unassigned", 2),
-    ):
+    assert {choice[0] for choice in page_data(form)["mapping_choices"]} == {d1, d2}
+    for target in (d2, d1, ""):
         fields = _edit("precinct", precinct, "Precinct 2", constituency_id=str(target))
         assert _post(EDIT, fields)[0] == 200
         assert _col("precinct", precinct, "constituency_id") == (target or None)
-        assert _get("/geography?level=precinct")[1].count(_td(shown)) == count
+        _, listing = _get("/geography?level=precinct")
+        data = page_data(listing)
+        row = next(row for row in data["precincts"] if row["precinct_id"] == precinct)
+        assert row["constituency_id"] == (target or None)
     assert _post(EDIT, _edit("constituency", d1, "Downtown"))[0] == 200
     assert _col("precinct", p1, "constituency_id") == d1
-    assert _td("Downtown") in _get("/geography?level=precinct")[1]
+    _, listing = _get("/geography?level=precinct")
+    assert any(
+        row["constituency_id"] == d1 and row["constituency_name"] == "Downtown"
+        for row in page_data(listing)["constituency_choices"]
+    )
 
 
 def test_a_cross_city_or_unknown_constituency_is_refused() -> None:
