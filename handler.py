@@ -299,7 +299,7 @@ CONTROLLER_QUERY: dict[Callable[..., object], tuple[str, ...]] = {
     geography_form: ("level", "parent_id"),
     geography_edit_form: ("level", "unit_id"),
     geography_delete_form: ("level", "unit_id"),  # the delete page reads these too
-    election_dashboard: ("tab", "status", "date", "q"),
+    election_dashboard: ("tab", "status", "date", "q", "notice"),
     election_edit_form: ("election_id",),
     race_release_form: ("race_id",),
     election_delete_form: ("kind", "record_id"),
@@ -447,19 +447,16 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
         setup_required = path in PASSWORD_SETUP_ROUTES
         session_data = self._resolve_session(setup_required=setup_required)
         user_role = session_data.get("role_name") if session_data else None
+        if session_data and not setup_required and user_role in ALLOWED_ROLES:
+            self._account_role = user_role
+            self._account_name = session_data.get("name")
         required_roles = (
             ALLOWED_ROLES if setup_required else ROUTE_PERMISSIONS.get(path, set())
         )
-        # Set before the check so a 403 page still shows the signed-in header.
-        self._account_name = session_data.get("name") if session_data else None
-        # A password-setup session is not signed in to the site yet.
-        self._account_role = (
-            session_data.get("role_name")
-            if session_data and not setup_required
-            else None
-        )
         permission_error = check_permission(user_role, required_roles)
         if permission_error is None:
+            if setup_required and session_data:
+                self._account_name = session_data.get("name")
             return True
         if self._ballot_wants_json(path):
             status = permission_error.status
@@ -736,11 +733,10 @@ class ElectionServerHandler(BaseHTTPRequestHandler):
                 "Accept", ""
             ):
                 data = payload["data"]
-                # Pages built without account details (shared confirmation and
-                # error messages) must still show the signed-in header and
-                # navigation; otherwise they look like a logout.
-                if self._account_role and not (
-                    data.get("role") or data.get("reviewer_role")
+                if (
+                    payload["screen"] == "message"
+                    and self._account_role
+                    and not data.get("role")
                 ):
                     data["role"] = self._account_role
                 if self._account_name and (

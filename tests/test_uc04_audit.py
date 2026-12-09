@@ -1,7 +1,6 @@
 """UC04 behavioral contracts using shared SQLAlchemy fixtures."""
 
 from datetime import datetime, timedelta, timezone
-from html import unescape
 from unittest import mock
 import json
 
@@ -15,7 +14,7 @@ from models.auditing.audit import Audit
 from models.dbservice import DBService
 from models.voter_search import search_voters, SORT_COLUMNS, VoterSearchCriteria
 from services.internal import voterSearchService
-from support.http import simulate_request
+from support.http import page_data, simulate_request
 from support.uc04 import (
     _audit,
     _fresh_start,
@@ -80,19 +79,10 @@ def test_paging_and_sorting_are_not_new_searches() -> None:
 def test_returning_from_a_profile_is_not_a_new_search() -> None:
     before = _fresh_start()
     _, body = _page({"name": "alice"})
-    profile = unescape(
-        body.split('aria-label="View profile of voter', 1)[0]
-        .rsplit('href="', 1)[1]
-        .split('"', 1)[0]
-    )
-    _, _, profile_body = simulate_request(
-        "GET", profile, cookie=f"session_token={ADMIN_TOKEN}"
-    )
-    back = unescape(
-        profile_body.decode()
-        .split('id="back-to-results" href="', 1)[1]
-        .split('"', 1)[0]
-    )
+    (voter,) = page_data(body)["result"]["voters"]
+    status, profile = _profile(voter["voter_id"], name="alice")
+    assert status == 200
+    back = page_data(profile)["back_url"]
     status, _, _ = simulate_request("GET", back, cookie=f"session_token={ADMIN_TOKEN}")
     assert status == 200
     assert len(_audit()) == before + 1
@@ -175,7 +165,7 @@ def test_no_results_are_shown_if_the_search_cannot_be_recorded() -> None:
     ):
         status, body = _page({"name": "alice"})
     assert status == 503
-    assert "Alice Anderson" not in body.split('id="voter-results"', 1)[1]
+    assert page_data(body)["result"] is None
 
 
 def test_record_search_rejects_bad_values() -> None:

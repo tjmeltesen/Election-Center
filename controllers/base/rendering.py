@@ -48,7 +48,7 @@ PAGE_VIEWS = {
     "vote-ballot": "voter/vote-race.html",
     "vote-review": "voter/vote-review.html",
     "vote-done": "voter/vote-receipt.html",
-    "vote-problem": "all/message.html",
+    "vote-problem": "voter/vote.html",
 }
 
 

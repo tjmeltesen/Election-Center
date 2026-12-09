@@ -46,6 +46,7 @@ class PrecinctResults:
     status: str
     declared_at: datetime | None = None
     races: list[tuple[str, list[tuple[str, int]]]] = field(default_factory=list)
+    remaining_precincts: int | None = None
 
 
 def _status(
@@ -112,6 +113,11 @@ def precinct_results(
             status=DECLARED if declaration else AWAITING,
             declared_at=declaration.declared_at if declaration else None,
             races=races,
+            remaining_precincts=(
+                PrecinctDeclaration.undeclared_count(election_id)
+                if declaration
+                else None
+            ),
         )
 
 

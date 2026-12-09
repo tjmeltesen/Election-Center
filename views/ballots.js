@@ -10,6 +10,10 @@ screens.ballots = async (d) => {
   const pair = Boolean(ids.election_id && ids.precinct_id);
   if (path === "/ballots/new" || !pair) {
     const creating = path === "/ballots/new";
+    const notice = current.searchParams.get("notice");
+    if (!creating && (notice === "activated" || notice === "deactivated")) {
+      message(`Ballot ${notice} successfully.`);
+    }
     const data = await fetchData(
       creating ? "/ballots/new/data" : "/ballots/data" + current.search,
     );
@@ -163,6 +167,10 @@ document.addEventListener("submit", async (event) => {
 
 // UC14: a Poll Manager reviews and declares their precinct after polls close.
 screens["precinct-declaration"] = (d) => {
+  if (!d.detail && !d.precincts) {
+    visible("[data-declare-back]", true);
+    return;
+  }
   if (!d.detail) {
     visible("[data-declare-list]", true);
     table(

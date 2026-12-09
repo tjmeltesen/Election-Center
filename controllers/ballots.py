@@ -355,6 +355,7 @@ def ballot_activate(*, session_token: str | None = None, **fields: object) -> Re
                     row_id=ballot.ballot_id,
                     summary=f"election_id: {election_id}, precinct_id: {precinct_id}",
                 )
+                location = "/ballots?notice=deactivated"
             elif action in {"activate", "set", ""}:
                 if start in (None, "") or end in (None, ""):
                     raise ValueError("Enter an activation start and end time")
@@ -389,10 +390,9 @@ def ballot_activate(*, session_token: str | None = None, **fields: object) -> Re
                         f"window: {starts.isoformat()} -> {ends.isoformat()} UTC"
                     ),
                 )
+                location = "/ballots?notice=activated"
             else:
                 raise ValueError("Choose activate or deactivate")
-        return ballot_json(
-            {"location": _pair_url("/ballots", election_id, precinct_id)}
-        )
+        return ballot_json({"location": location})
     except (ValueError, SQLAlchemyError) as error:
         return _failure(error)

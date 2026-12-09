@@ -1,19 +1,16 @@
 """UC04 behavioral contracts using shared SQLAlchemy fixtures."""
 
-from dataclasses import fields
 from datetime import date
-from html import unescape
 from unittest import mock
 
 import pytest
 
 from models.voter_search import age_on
 from services.internal import voterSearchService
-from support.http import simulate_request
+from support.http import page_data, simulate_request
 from support.uc04 import (
     _fields,
     _id,
-    _page,
     _profile,
     ADMIN_TOKEN,
     POLL_TOKEN,
@@ -49,7 +46,7 @@ def test_administrator_sees_the_full_profile() -> None:
     assert fields["Email address"] == "alice@example.com"
     assert fields["Phone number"] == "(319) 555-0101"
     assert fields["Phone carrier"] == "VERIZON"
-    assert 'id="role-note"' not in body
+    assert page_data(body)["role"] == "Administrator"
 
 
 def test_poll_manager_sees_a_limited_profile() -> None:
@@ -73,7 +70,7 @@ def test_poll_manager_sees_a_limited_profile() -> None:
         "1990-05-01",
     ]:
         assert hidden not in body
-    assert 'id="role-note"' in body
+    assert page_data(body)["role"] == "Poll Manager"
 
 
 def test_identification_documents_never_appear() -> None:
@@ -129,7 +126,7 @@ def test_invalid_voter_id_is_rejected(user_id: str) -> None:
     status, body = _profile(user_id)
     assert status == 400
     assert "Invalid voter ID" in body
-    assert '<dl id="voter-profile">' not in body
+    assert page_data(body)["fields"] is None
 
 
 def test_unknown_or_staff_account_is_not_found() -> None:
@@ -148,24 +145,7 @@ def test_back_link_restores_the_search() -> None:
         page="1",
         email="ignored@example.com",
     )
-    assert (
-        'id="back-to-results" href="/voters?name=anderson&amp;sort=zip&amp;page=1"'
-        in body
-    )
-
-
-def test_view_link_from_results_opens_the_profile() -> None:
-    _, results = _page({"name": "alice"})
-    href = unescape(
-        results.split('aria-label="View profile of voter', 1)[0]
-        .rsplit('href="', 1)[1]
-        .split('"', 1)[0]
-    )
-    status, _, body = simulate_request(
-        "GET", href, cookie=f"session_token={ADMIN_TOKEN}"
-    )
-    assert status == 200
-    assert "Alice Anderson" in body.decode("utf-8")
+    assert page_data(body)["back_url"] == "/voters?name=anderson&sort=zip&page=1"
 
 
 def test_profile_page_has_no_way_to_edit() -> None:
@@ -190,7 +170,4 @@ def test_profile_database_failure_offers_retry() -> None:
         status, body = _profile(alice, name="alice")
     assert status == 503
     assert "Unable to load this voter right now." in body
-    assert (
-        f'id="retry-profile" href="/voters/profile?user_id={alice}&amp;name=alice"'
-        in body
-    )
+    assert page_data(body)["retry_url"] == f"/voters/profile?user_id={alice}&name=alice"

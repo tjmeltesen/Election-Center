@@ -6,10 +6,11 @@ import time
 
 import pytest
 
+from controllers.geography_edit_views import LEVEL_PLURALS
 from models.auditing import geo_audit
 from services.internal import geographyService
 from services.security.hashing import generate_csrf_token
-from support.http import simulate_request
+from support.http import page_data, simulate_request
 from support.uc05 import (
     _add,
     _busy,
@@ -23,7 +24,6 @@ from support.uc05 import (
     _id,
     _post,
     _relationships,
-    _td,
     _user,
     ADMIN,
     DELETE,
@@ -39,13 +39,19 @@ from support.uc05 import (
 def test_an_unused_unit_is_deleted_after_confirmation(level: str) -> None:
     u, unit = UNITS[level], _free(level)
     status, page = _get(f"{DELETE}?level={level}&unit_id={unit}")
-    question = f"Are you sure you want to delete {u.label.lower()} {u.free}?"
-    assert status == 200 and question.encode() in page and b">Delete</button" in page
+    assert status == 200
+    data = page_data(page)
+    assert (data["level"], data["unit_id"], data["name"]) == (level, unit, u.free)
+    assert not data["blocked"]
+    assert data["csrf_token"]
     assert _col(level, unit, u.name) == u.free
     status, body = _post(DELETE, _delete(level, unit))
-    assert status == 200 and f"{u.label} {u.free} was deleted.".encode() in body
+    assert status == 200
+    data = page_data(body)
+    assert (data["outcome"], data["name"]) == ("deleted", u.free)
     assert _col(level, unit, u.name) is None and len(_events()) == 1
-    assert _td(u.free) not in _get(f"/geography?level={level}")[1]
+    _, listing = _get(f"/geography?level={level}")
+    assert unit not in {row[u.id] for row in page_data(listing)[LEVEL_PLURALS[level]]}
     assert _get(f"{EDIT}?level={level}&unit_id={unit}")[0] == 404
 
 
@@ -53,10 +59,10 @@ def test_an_unused_unit_is_deleted_after_confirmation(level: str) -> None:
 def test_a_unit_in_use_cannot_be_deleted(level: str) -> None:
     unit, before = _busy(level), _dump()
     status, page = _get(f"{DELETE}?level={level}&unit_id={unit}")
-    assert status == 200 and b'id="delete-blocked"' in page and b"is in use by" in page
-    assert b"<form" not in page and b">Delete</button" not in page
+    assert status == 200 and "is in use by" in page_data(page)["blocked"]
     status, body = _post(DELETE, _delete(level, unit))
-    assert status == 409 and b"can&#x27;t be deleted because it is in use by" in body
+    assert status == 409
+    assert "can't be deleted because it is in use by" in page_data(body)["blocked"]
     assert _dump() == before
 
 
@@ -164,7 +170,8 @@ def test_sql_and_html_are_treated_as_plain_text() -> None:
     pages = [result, _get("/geography?level=county")[1]]
     pages += [_get(f"{p}?level=county&unit_id={unit}")[1] for p in (EDIT, DELETE)]
     assert status == 201 and all(html.encode() not in p for p in pages)
-    assert all(b"&lt;script&gt;" in page for page in pages)
+    assert _col("county", unit, "county_name") == html
+    assert all(html in str(page_data(page)) for page in pages)
     before = _dump()
     for bad in ("1 OR 1=1", "1; DROP TABLE state", "%27"):
         assert _get(f"/geography?level=county&state_id={bad}")[0] == 400

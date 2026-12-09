@@ -205,10 +205,6 @@ def _user(email: str) -> int:
     return DBService.execute(select(User.user_id).where(User.email == email)).one()
 
 
-def _td(text: str) -> bytes:
-    return f"<td>{text}</td>".encode()
-
-
 def _add(level: str, name: str, parent: str | None = None, **extra: str) -> dict:
     u, fields = UNITS[level], {"level": level, "name": name, **extra}
     if u.parent_level:

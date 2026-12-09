@@ -33,7 +33,8 @@ def test_provisioned_administrator_opens_user_management() -> None:
     cookie = _session_cookie(headers)
     page = simulate_request("GET", "/users", cookie=cookie)
     assert page[0] == 200
-    assert b"User management" in page[2] and b"Create an account" in page[2]
+    assert page_data(page[2])["role"] == "Administrator"
+    assert b'href="/users/create"' in page[2]
 
 
 def test_account_settings_displays_optional_address() -> None:

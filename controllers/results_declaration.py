@@ -38,8 +38,8 @@ def _account(session_token: str | None) -> tuple[int, str] | Response:
 
 def _message(text: str, status: HTTPStatus, role: str = "") -> Response:
     return page_response(
-        "message",
-        {"role": role, "title": "Precinct declaration", "message": text},
+        "precinct-declaration",
+        {"role": role, "errors": {"declaration": text}},
         status=status,
     )
 
@@ -102,6 +102,17 @@ def declaration_page(
             )
         pair = _pair(election_id, precinct_id)
         view = results.precinct_results(actor, *pair)
+        message = NOTICES.get(notice, "")
+        remaining = view.remaining_precincts
+        if notice == "declared" and remaining:
+            pending = (
+                "1 precinct still needs"
+                if remaining == 1
+                else f"{remaining} precincts still need"
+            )
+            message += f" {pending} to declare before election results are published."
+            if role == "Poll Manager":
+                message += " An administrator can declare outstanding precincts."
         form = None
         if view.status == results.AWAITING:
             form = {
@@ -113,7 +124,7 @@ def declaration_page(
             "precinct-declaration",
             {
                 "role": role,
-                "message": NOTICES.get(notice, ""),
+                "message": message,
                 "detail": public_data(
                     {
                         "election": view.election.name,

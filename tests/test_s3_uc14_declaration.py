@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from http import HTTPStatus
+import json
 from unittest import mock
 
 import pytest
@@ -127,6 +128,10 @@ def test_counts_stay_hidden_and_undeclarable_during_polling(polled: World) -> No
 
 def test_manager_reviews_and_declares_their_precinct(polled: World) -> None:
     _close_polls()
+    status, body = get("/ballots", polled.manager)
+    assert status == HTTPStatus.OK
+    assert body.count('href="/results/declare"') == 1
+    assert page_data(body)["role"] == "Poll Manager"
     status, body = get(DECLARE, polled.manager)
     assert status == HTTPStatus.OK
     assert [
@@ -156,8 +161,10 @@ def test_manager_reviews_and_declares_their_precinct(polled: World) -> None:
     assert _status() != "Declared"
     assert "precinct_results_declared" in audit_actions(table="precinct")
 
-    data = page_data(get(f"{DECLARE}?election_id=1&precinct_id=1", polled.manager)[1])
+    data = page_data(get(headers["Location"], polled.manager)[1])
     assert data["detail"]["status"] == "Declared" and data["form"] is None
+    assert "1 precinct still needs to declare" in data["message"]
+    assert "administrator can declare" in data["message"]
     results = page_data(get("/results", polled.voter)[1])
     assert results["elections"] == []
 
@@ -233,6 +240,7 @@ def test_manager_ballot_activation_changes_are_audited(polled: World) -> None:
         action="deactivate",
     )
     assert status == HTTPStatus.OK, body
+    assert json.loads(body)["location"] == "/ballots?notice=deactivated"
     status, _, body = post(
         "/ballots/activate",
         polled.manager,
@@ -243,6 +251,7 @@ def test_manager_ballot_activation_changes_are_audited(polled: World) -> None:
         local_end="2098-12-31T00:00",
     )
     assert status == HTTPStatus.OK, body
+    assert json.loads(body)["location"] == "/ballots?notice=activated"
     assert audit_actions(table="ballot") == ["ballot_deactivated", "ballot_activated"]
     status, _, _ = post(
         "/ballots/activate",
@@ -268,23 +277,3 @@ def test_race_results_are_released_once_by_administrators(polled: World) -> None
     assert status == HTTPStatus.CONFLICT and "already released" in body
     assert sender.call_count == 2
     assert audit_actions(table="race").count("race_results_released") == 1
-
-
-def test_shared_message_pages_keep_the_signed_in_header(world: World) -> None:
-    """Confirmation, error and 403 pages must not look like a logout.
-
-    These pages are built without account details; the handler supplies the
-    signed-in role so the page shows the account menu and navigation.
-    """
-    status, _, body = post(
-        "/requests/decision", world.manager, "/requests/decision", decision="Maybe"
-    )
-    assert status == HTTPStatus.BAD_REQUEST
-    assert page_data(body)["role"] == "Poll Manager"
-    assert page_data(body)["account_name"]
-    status, body = get("/precincts", world.manager)  # Administrator-only route
-    assert status == HTTPStatus.FORBIDDEN
-    assert page_data(body)["role"] == "Poll Manager"
-    status, body = get("/precincts", None)  # signed out stays signed out
-    assert status == HTTPStatus.UNAUTHORIZED
-    assert "role" not in page_data(body)

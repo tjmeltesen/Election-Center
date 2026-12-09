@@ -86,10 +86,8 @@ screens.AccountUpdateView = (d) => {
     openPrompt();
   }
 };
-screens.AccountCreationResultView = (d) => {
-  title(d.heading);
-  text(
-    "[data-result-message]",
+function accountCredentialNotice(d) {
+  message(
     {
       sent: "Temporary-password email submitted. The owner must change the password before using the account.",
       failed:
@@ -98,10 +96,14 @@ screens.AccountCreationResultView = (d) => {
     }[d.result.notification_status],
   );
   visible("[data-resend]", d.result.notification_status === "failed");
-  fillForm("[data-resend] form", {
+  fillForm("[data-resend] form, form[data-resend]", {
     user_id: d.result.user_id,
     csrf_token: d.csrf_token,
   });
+}
+screens.AccountCreationResultView = (d) => {
+  title(d.heading);
+  accountCredentialNotice(d);
   setLink("[data-back]", "/users", "User accounts");
 };
 const EDITABLE_STATUSES = ["Approved", "Suspended"];
@@ -270,6 +272,9 @@ screens.AccountDetailView = (d) => {
   });
 };
 screens["request-review"] = (d) => {
+  if (!d.request_id) return;
+  visible("[data-review-details]", true);
+  visible("[data-review-decision]", d.decision_open);
   title(d.name);
   facts("summary", [
     ["Email", d.email],
