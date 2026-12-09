@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Password recovery · Elections Center</title>
+    <link rel="stylesheet" href="/ui/styles.css" />
+
+    <link rel="stylesheet" href="/ui/connected.css" />
+    <script defer src="/ui/app.js"></script>
+    <script defer src="/ui/operations.js"></script>
+    <script defer src="/ui/people.js"></script>
+    <script defer src="/ui/ballots.js"></script>
+    <script defer src="/ui/voter.js"></script>
+    <script id="page-data" type="application/json">
+      <!--PAGE_DATA-->
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <div class="layout">
+      <header class="site-header">
+        <div class="site-container site-header-inner">
+          <a class="brand" href="/"
+            ><span class="brand-mark" aria-hidden="true"></span>Elections
+            Center</a
+          >
+          <div class="site-account-actions" data-public="">
+            <a class="site-login" href="/login_form.html">Log in</a
+            ><a class="button primary" href="/register_form.html"
+              >Create account</a
+            >
+          </div>
+          <details class="account-menu" data-authenticated="" hidden>
+            <summary>
+              <span class="account-name"
+                ><strong data-account-name=""></strong
+                ><small data-account-role=""></small
+              ></span>
+            </summary>
+            <div class="account-links">
+              <a href="/account_settings">My profile</a
+              ><a href="/logout">Sign out</a>
+            </div>
+          </details>
+        </div>
+        <nav
+          class="site-container site-nav account-navigation"
+          aria-label="Elections Center navigation"
+        >
+          <ul class="nav nav-tabs">
+            <li data-public=""><a class="nav-link" href="/">Home</a></li>
+            <li data-roles="Administrator,Poll Manager,Voter" hidden>
+              <a class="nav-link" href="/home">Overview</a>
+            </li>
+            <li data-roles="Administrator,Poll Manager" hidden>
+              <a class="nav-link" href="/elections">Elections</a>
+            </li>
+            <li data-roles="Administrator" hidden>
+              <a class="nav-link" href="/geography">Geography</a>
+            </li>
+            <li data-roles="Administrator,Poll Manager" hidden>
+              <a class="nav-link" href="/ballots">Ballots</a>
+            </li>
+            <li data-roles="Administrator,Poll Manager" hidden>
+              <a class="nav-link" href="/voters">Voter directory</a>
+            </li>
+            <li data-roles="Administrator,Poll Manager" hidden>
+              <a class="nav-link" href="/users">User accounts</a>
+            </li>
+            <li data-roles="Voter" hidden>
+              <a class="nav-link" href="/vote">My ballot</a>
+            </li>
+          </ul>
+        </nav>
+      </header>
+      <main id="main" tabindex="-1">
+        <aside id="page-message" class="notice" role="status" hidden>
+          <div>
+            <strong>Elections Center</strong>
+            <p></p>
+          </div>
+        </aside>
+        <aside
+          id="page-errors"
+          class="notice error"
+          role="alert"
+          tabindex="-1"
+          hidden
+        >
+          <div>
+            <strong>Please check these details</strong>
+            <ul></ul>
+          </div>
+        </aside>
+        <section class="auth-card">
+          <h1>Password recovery</h1>
+          <p>
+            Enter your email address or 10-digit phone number to request a reset
+            code.
+          </p>
+          <form action="/password-recovery" method="post">
+            <label class="field"
+              ><span>Email address or phone number</span
+              ><input name="identifier" type="text" required
+            /></label>
+            <div class="actions">
+              <button class="button primary" type="submit">Send code</button
+              ><a class="button secondary" href="/login_form.html">Cancel</a>
+            </div>
+            <p class="form-error" role="alert" tabindex="-1"></p>
+          </form>
+          <div class="auth-links">
+            <a class="button quiet" href="/login_form.html">Back to sign in</a>
+          </div>
+        </section>
+      </main>
+      <footer class="site-container preview-footer">
+        <a class="brand" href="/">Elections Center</a>
+        <nav class="quick-links" aria-label="Quick links">
+          <h2>Quick links</h2>
+          <a href="/voting-guide">Voting guide</a><a href="/help">Help</a>
+        </nav>
+      </footer>
+    </div>
+    <noscript
+      >JavaScript is required to load election data and submit election
+      workflows.</noscript
+    >
+  </body>
+</html>

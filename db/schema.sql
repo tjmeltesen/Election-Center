@@ -340,12 +340,9 @@ CREATE TABLE IF NOT EXISTS ballot (
     ballot_id        INT AUTO_INCREMENT PRIMARY KEY,
     election_id      INT         NOT NULL,
     precinct_id      INT         NOT NULL,
-    revision         INT         NOT NULL DEFAULT 1,
-    snapshot         JSON        NOT NULL,
     activation_start DATETIME(6) NULL,
     activation_end   DATETIME(6) NULL,
     UNIQUE (election_id, precinct_id),
-    CHECK (revision > 0),
     CHECK (
         (activation_start IS NULL AND activation_end IS NULL)
         OR (activation_start IS NOT NULL AND activation_end IS NOT NULL
@@ -379,21 +376,6 @@ CREATE TABLE IF NOT EXISTS precinct_zip_coverage (
     INDEX ix_zip_coverage_precinct (precinct_id, zip, zip_plus4),
     FOREIGN KEY (precinct_id) REFERENCES precinct(precinct_id)
         ON DELETE CASCADE ON UPDATE CASCADE
-) ENGINE=InnoDB;
-
--- At most one constituency per elected body for each precinct.
-CREATE TABLE IF NOT EXISTS precinct_constituency (
-    precinct_id     INT          NOT NULL,
-    elected_body    VARCHAR(100) NOT NULL,
-    constituency_id INT          NOT NULL,
-    PRIMARY KEY (precinct_id, elected_body),
-    INDEX (constituency_id),
-    CHECK (CHAR_LENGTH(TRIM(elected_body)) > 0),
-    FOREIGN KEY (precinct_id) REFERENCES precinct(precinct_id)
-        ON DELETE CASCADE ON UPDATE CASCADE,
-    FOREIGN KEY (constituency_id)
-        REFERENCES electoral_constituency(constituency_id)
-        ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
 -- Marks that the election-start eligibility snapshot has been taken.

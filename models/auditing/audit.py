@@ -167,7 +167,6 @@ class Audit(SQLModel, table=True):
     def _require_valid_event(self) -> None:
         """Enforce action-specific audit rules and request ownership."""
         from models.auditing import (
-            ballot_audit,
             geo_audit,
             precinct_audit,
             election_audit,
@@ -175,20 +174,7 @@ class Audit(SQLModel, table=True):
         )
 
         action = AuditAction(self.action)
-        if action in ballot_audit.BALLOT_AUDIT_ACTIONS:
-            if any(
-                value is not None
-                for value in (self.affected_user_id, self.request_id, self.result_count)
-            ):
-                raise ValueError("Invalid ballot audit target metadata")
-            self.redacted_change_summary = ballot_audit.validate_ballot_event(
-                actor_user_id=self.actor_user_id,
-                action=action,
-                table_name=self.table_name,
-                row_id=self.row_id,
-                summary=self.redacted_change_summary or "",
-            )
-        elif action in geo_audit.GEOGRAPHY_AUDIT_ACTIONS:
+        if action in geo_audit.GEOGRAPHY_AUDIT_ACTIONS:
             geo_audit.validate_geography_event(
                 actor_user_id=self.actor_user_id,
                 action=action,

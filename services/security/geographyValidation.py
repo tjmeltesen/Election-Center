@@ -34,7 +34,7 @@ def valid_parent_id(parent_id: str) -> bool:
 
 # checks one form submission and gives back the cleaned up input and its problems
 # creating = true for a new unit, false for an edit
-# an edit can't move a unit, so its parent_id is dropped
+# edits preserve an omitted parent; supplied parents must be valid ids
 # every problem is collected, field name -> message, and nothing is raised
 # a field with a problem still comes back cleaned, but it shouldn't be trusted
 # that way the caller can go on and check the other fields for conflicts too
@@ -64,10 +64,10 @@ def check_geography_input(
             errors["code"] = "Enter a two-letter state code, like IA"
         code = code.upper()
 
-    # parent: only checked on create, it has to be picked from the list
+    # parent: required on create, optional on edit
     parent_id = ""
     parent_level = GEOGRAPHY_PARENTS.get(level)
-    if parent_level is not None and creating:
+    if parent_level is not None and (creating or data.parent_id.strip()):
         parent_id = data.parent_id.strip()
         if not valid_parent_id(parent_id):
             errors["parent_id"] = f"Select a {GEOGRAPHY_LEVELS[parent_level].lower()}"

@@ -5,16 +5,14 @@ from unittest import mock
 import pytest
 from services.external.gmail import GmailService
 from sqlalchemy import text
-import re
 
-from models import ballot_aggregation as store
 from models.dbservice import DBService
 from models.elections.ballot import Ballot
 from models.elections.candidate import Candidate
 from models.precincts import ZipCoverage, parse_zip_range, snapshot_started
 from models.users.user import User
-from services.internal import ballotService
-from support.s3 import UNDERWAY, World, add_election, get, post, world
+from support.http import page_data
+from support.s3 import PAST, UNDERWAY, Actor, World, add_election, get, post, world
 
 __all__ = ["world"]
 
@@ -25,14 +23,11 @@ def publish_ballot(
     opening: str = "2000-01-01 00:00:00",
     cutoff: str = "2098-12-31 00:00:00",
 ) -> None:
-    """Store an approved ballot exactly as UC03 would."""
-    election, precinct = store.read_pair(1, precinct_id)
-    snapshot = ballotService.build_snapshot(election, precinct, lock=False)
+    """Store an activated ballot for the precinct."""
     DBService.execute(
         Ballot(
             election_id=1,
             precinct_id=precinct_id,
-            snapshot=snapshot.model_dump(mode="json"),
             activation_start=datetime.fromisoformat(opening),
             activation_end=datetime.fromisoformat(cutoff),
         )
@@ -45,7 +40,7 @@ def release_ballot(world: World) -> World:
     admin = world.admin.user_id
     ZipCoverage.add(1, parse_zip_range("52242-0001", "0010"), actor_user_id=admin)
     ZipCoverage.add(2, parse_zip_range("52242-0050"), actor_user_id=admin)
-    add_election(1, "City Election", UNDERWAY, [1, 2])
+    add_election(1, "City Election", PAST, [1, 2])
     with DBService.transaction() as db:
         for sql in (
             "INSERT INTO race (race_id, election_id, name, display_order) VALUES "
@@ -61,16 +56,17 @@ def release_ballot(world: World) -> World:
     return world
 
 
-def release_form(world: World, actor: object = None) -> dict[str, str]:
-    status, body = get("/elections/races/release?race_id=1", actor or world.voter)
+def release_form(actor: Actor) -> dict[str, str]:
+    status, body = get("/elections/races/release?race_id=1", actor)
     assert status == HTTPStatus.OK, body
-    return dict(re.findall(r'name="(csrf_token|race_id)" value="([^"]*)"', body))
+    fields = page_data(body)
+    return {"csrf_token": fields["csrf_token"], "race_id": str(fields["record_id"])}
 
 
 @pytest.mark.parametrize("missing_voter", [False, True])
 def test_release_ballot_sends(release_ballot: World, missing_voter: bool) -> None:
     """Release to voters whose contact records are still available."""
-    fields = release_form(release_ballot, release_ballot.admin)
+    fields = release_form(release_ballot.admin)
     get_user = User.get_by_id
 
     def lookup(user_id: int) -> User | None:
@@ -87,6 +83,18 @@ def test_release_ballot_sends(release_ballot: World, missing_voter: bool) -> Non
         )
         assert status == HTTPStatus.OK
         assert sender.call_count == (1 if missing_voter else 2)
+
+
+def test_cannot_email_results_during_polling(world: World) -> None:
+    add_election(1, "Active election", UNDERWAY, [1])
+    DBService.execute(
+        text("INSERT INTO race (race_id, election_id, name) VALUES (1, 1, 'Council')")
+    )
+    path = "/elections/races/release"
+    with mock.patch.object(GmailService, "send_email") as sender:
+        status, _, _ = post(path, world.admin, path, race_id="1")
+        assert status == HTTPStatus.CONFLICT
+        sender.assert_not_called()
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 import threading
 from typing import ClassVar, Self
 
@@ -12,6 +12,7 @@ from sqlmodel import Field, SQLModel, col, delete, func, select, update
 
 from models.dbservice import DBService
 from services.security.submissionValidation import field_errors
+from services.timezones import central_to_utc
 
 
 def like_contains(text: str) -> str:
@@ -25,12 +26,18 @@ ELECTION_MANAGE_ROLES = {"Administrator"}
 ELECTION_VIEW_ROLES = {"Administrator", "Poll Manager"}
 
 # in order; setup is only editable while Scheduled
-ELECTION_STATUSES = ("Scheduled", "Open", "Closed", "Declared")
+ELECTION_STATUS_CLOSED = "Closed"
+ELECTION_STATUS_DECLARED = "Declared"
+ELECTION_STATUSES = (
+    "Scheduled",
+    "Open",
+    ELECTION_STATUS_CLOSED,
+    ELECTION_STATUS_DECLARED,
+)
 ELECTION_EDITABLE_STATUSES = ("Scheduled",)
 
 # set after a commit that may move an election's status or its next start/end time
 STATUS_CLOCK_CHANGED = threading.Event()
-ELECTION_STATUS_CLOSED = "Closed"
 
 
 class ElectionBase(SQLModel):
@@ -87,6 +94,21 @@ class Election(SQLModel, table=True):
         sa_column_kwargs={"server_default": "Scheduled"},
     )
     created_by: int | None = Field(default=None, foreign_key="account.user_id")
+
+    @classmethod
+    def declare_results(cls, election_id: int) -> bool:
+        """Publish election-wide results after an authorized declaration."""
+        result = DBService.execute(
+            update(cls)
+            .where(
+                col(cls.election_id) == election_id,
+                col(cls.end_date) <= func.utc_timestamp(6),
+                col(cls.election_status) != ELECTION_STATUS_DECLARED,
+            )
+            .values(election_status=ELECTION_STATUS_DECLARED)
+            .execution_options(synchronize_session=False)
+        )
+        return result.rowcount == 1
 
     @classmethod
     def refresh_statuses(cls, election_id: int | None = None) -> None:
@@ -152,13 +174,24 @@ class Election(SQLModel, table=True):
         status: str | None = None,
         polling_date: date | None = None,
         title: str | None = None,
+        *,
+        central_date: bool = False,
     ) -> list[Self]:
         """Elections matching the optional filters, newest first (title is a contains match)."""
         query = select(cls).order_by(col(cls.start_date).desc(), col(cls.name))
         if status is not None:
             query = query.where(col(cls.election_status) == status)
         if polling_date is not None:
-            query = query.where(func.date(cls.start_date) == polling_date)
+            if central_date:
+                midnight = datetime.combine(polling_date, datetime.min.time())
+                query = query.where(col(cls.start_date) >= central_to_utc(midnight))
+                if polling_date < date.max:
+                    query = query.where(
+                        col(cls.start_date)
+                        < central_to_utc(midnight + timedelta(days=1))
+                    )
+            else:
+                query = query.where(func.date(cls.start_date) == polling_date)
         if title is not None:
             query = query.where(col(cls.name).like(like_contains(title), escape="\\"))
         return list(DBService.execute(query).all())
@@ -211,7 +244,7 @@ class Election(SQLModel, table=True):
             ValueError: No positive election_id exists, the row is missing, or
                 the submitted changes or resulting voting window are invalid.
         """
-        from models.ballot_aggregation import (
+        from models.elections.guards import (
             database_utc_now,
             lock_election,
             retained_ballot_exists,
@@ -262,7 +295,7 @@ class Election(SQLModel, table=True):
 
     def remove(self) -> None:
         """Delete an election unless retained ballots or other records depend on it."""
-        from models.ballot_aggregation import lock_election, retained_ballot_exists
+        from models.elections.guards import lock_election, retained_ballot_exists
 
         if self.election_id is None or self.election_id <= 0:
             raise ValueError("An existing election is required")

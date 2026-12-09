@@ -1,4 +1,3 @@
-
 main.voter-search {
   max-width: 75rem;
   margin: 0 auto;
@@ -240,7 +239,7 @@ main.voter-profile {
 
 #voter-profile dd {
   margin: 0;
-  white-space: pre-line; 
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 

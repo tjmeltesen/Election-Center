@@ -1,7 +1,7 @@
 """Authorized geography form workflows using independent table model APIs.
 
 Collects form/duplicate errors before writes. Models enforce constraints, audit
-transactions, and immutable parent links; omitted precinct mapping is preserved.
+transactions, and unused-only parent moves; omitted precinct mapping is preserved.
 """
 
 from http import HTTPStatus
@@ -9,6 +9,8 @@ from http import HTTPStatus
 from models.auditing.audit import Audit
 from models.geographic import (
     GEOGRAPHY_LEVELS,
+    GEOGRAPHY_MODELS,
+    GEOGRAPHY_PARENTS,
     GEOGRAPHY_ROLES,
     City,
     Constituency,
@@ -159,16 +161,19 @@ def update_county(
         raise GeographyValidationError(
             {"save": "This county no longer exists"}, HTTPStatus.NOT_FOUND
         )
-    errors.update(_move_problem("county", "state", existing.state_id, data.parent_id))
+    state_id = _edit_parent("county", existing.state_id, clean, errors)
     duplicate = False
-    if "name" not in errors:
-        other = County.get_by_name(existing.state_id, clean.name)
+    if "name" not in errors and "parent_id" not in errors:
+        other = County.get_by_name(state_id, clean.name)
         if other is not None and other.county_id != county_id:
             errors["name"] = "A county with this name already exists in this state"
             duplicate = True
     _raise_problems(errors, duplicate)
     county = existing
-    changed = county.update(actor_user_id=actor_user_id, county_name=clean.name)
+    changes: dict[str, str | int] = {"county_name": clean.name}
+    if clean.parent_id:
+        changes["state_id"] = state_id
+    changed = county.update(actor_user_id=actor_user_id, **changes)
     return county, changed
 
 
@@ -228,16 +233,19 @@ def update_city(
         raise GeographyValidationError(
             {"save": "This city no longer exists"}, HTTPStatus.NOT_FOUND
         )
-    errors.update(_move_problem("city", "county", existing.county_id, data.parent_id))
+    county_id = _edit_parent("city", existing.county_id, clean, errors)
     duplicate = False
-    if "name" not in errors:
-        other = City.get_by_name(existing.county_id, clean.name)
+    if "name" not in errors and "parent_id" not in errors:
+        other = City.get_by_name(county_id, clean.name)
         if other is not None and other.city_id != city_id:
             errors["name"] = "A city with this name already exists in this county"
             duplicate = True
     _raise_problems(errors, duplicate)
     city = existing
-    changed = city.update(actor_user_id=actor_user_id, city_name=clean.name)
+    changes: dict[str, str | int] = {"city_name": clean.name}
+    if clean.parent_id:
+        changes["county_id"] = county_id
+    changed = city.update(actor_user_id=actor_user_id, **changes)
     return city, changed
 
 
@@ -307,46 +315,49 @@ def update_precinct(
         raise GeographyValidationError(
             {"save": "This precinct no longer exists"}, HTTPStatus.NOT_FOUND
         )
-    errors.update(_move_problem("precinct", "city", existing.city_id, data.parent_id))
+    city_id = _edit_parent("precinct", existing.city_id, clean, errors)
     duplicate = False
-    if "name" not in errors:
-        other = Precinct.get_by_name(existing.city_id, clean.name)
+    if "name" not in errors and "parent_id" not in errors:
+        other = Precinct.get_by_name(city_id, clean.name)
         if other is not None and other.precinct_id != precinct_id:
             errors["name"] = "A precinct with this name already exists in this city"
             duplicate = True
     constituency_id = existing.constituency_id
     if clean.constituency_id is not None and "constituency_id" not in errors:
-        constituency_id = None
-        if clean.constituency_id:
-            constituency_id, problem = _same_city_constituency(
-                int(clean.constituency_id), existing
-            )
-            errors.update(problem)
+        constituency_id = int(clean.constituency_id) if clean.constituency_id else None
+    if (
+        constituency_id is not None
+        and "constituency_id" not in errors
+        and "parent_id" not in errors
+        and (clean.constituency_id is not None or city_id != existing.city_id)
+    ):
+        constituency_id, problem = _same_city_constituency(constituency_id, city_id)
+        errors.update(problem)
     _raise_problems(errors, duplicate)
     precinct = existing
     changes: dict[str, str | int | None] = {"precinct_name": clean.name}
+    if clean.parent_id:
+        changes["city_id"] = city_id
     if clean.constituency_id is not None:
         changes["constituency_id"] = constituency_id
     changed = precinct.update(actor_user_id=actor_user_id, **changes)
     return precinct, changed
 
 
-def _move_problem(
-    noun: str, parent_noun: str, stored_parent_id: int, sent_parent_id: str
-) -> dict[str, str]:
-    sent = sent_parent_id.strip()
-    if not sent or sent == str(stored_parent_id):
-        return {}
-    return {
-        "parent_id": (
-            f"A {noun} can't be moved to a different {parent_noun}. "
-            f"Add a new {noun} in that {parent_noun} instead."
-        )
-    }
+def _edit_parent(
+    level: str, stored_parent_id: int, clean: GeographyInput, errors: dict[str, str]
+) -> int:
+    if not clean.parent_id or "parent_id" in errors:
+        return stored_parent_id
+    parent = GEOGRAPHY_PARENTS[level]
+    parent_id = int(clean.parent_id)
+    if GEOGRAPHY_MODELS[parent].get_by_id(parent_id) is None:
+        errors["parent_id"] = f"Select an existing {parent}"
+    return parent_id
 
 
 def _same_city_constituency(
-    constituency_id: int, precinct: Precinct
+    constituency_id: int, city_id: int
 ) -> tuple[int | None, dict[str, str]]:
     constituency = Constituency.get_by_id(constituency_id)
     if constituency is None:
@@ -356,9 +367,9 @@ def _same_city_constituency(
                 "Reload the form and pick one from the list."
             )
         }
-    if constituency.city_id != precinct.city_id:
+    if constituency.city_id != city_id:
         there = City.get_by_id(constituency.city_id)
-        here = City.get_by_id(precinct.city_id)
+        here = City.get_by_id(city_id)
         return None, {
             "constituency_id": (
                 f"{constituency.constituency_name} is in "
@@ -414,20 +425,19 @@ def update_constituency(
             {"save": "This electoral constituency no longer exists"},
             HTTPStatus.NOT_FOUND,
         )
-    errors.update(
-        _move_problem("constituency", "city", existing.city_id, data.parent_id)
-    )
+    city_id = _edit_parent("constituency", existing.city_id, clean, errors)
     duplicate = False
-    if "name" not in errors:
-        other = Constituency.get_by_name(existing.city_id, clean.name)
+    if "name" not in errors and "parent_id" not in errors:
+        other = Constituency.get_by_name(city_id, clean.name)
         if other is not None and other.constituency_id != constituency_id:
             errors["name"] = "A constituency with this name already exists in this city"
             duplicate = True
     _raise_problems(errors, duplicate)
     constituency = existing
-    changed = constituency.update(
-        actor_user_id=actor_user_id, constituency_name=clean.name
-    )
+    changes: dict[str, str | int] = {"constituency_name": clean.name}
+    if clean.parent_id:
+        changes["city_id"] = city_id
+    changed = constituency.update(actor_user_id=actor_user_id, **changes)
     return constituency, changed
 
 

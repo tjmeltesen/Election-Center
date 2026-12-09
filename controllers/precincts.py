@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from http import HTTPStatus
+from urllib.parse import urlencode
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -16,13 +17,12 @@ from controllers.base.response import Response
 from controllers.base.view_helpers import message_response
 from controllers.precinct_views import (
     CSRF_SCOPE,
-    list_page,
+    GEOGRAPHY_PRECINCTS,
     manage_page,
     manage_url,
     new_page,
 )
 from models.precincts import (
-    PrecinctConstituency,
     PrecinctError,
     PrecinctProfile,
     ZipCoverage,
@@ -62,19 +62,28 @@ def precinct_list(notice: str = "", session_token: str | None = None) -> Respons
         precinctService.administrator(session_token)
     except PermissionError:
         return _denied()
-    return list_page(
-        precinctService.list_precincts(), precinctService.unassigned_voters(), notice
+    return Response(
+        status=HTTPStatus.FOUND,
+        location=GEOGRAPHY_PRECINCTS
+        + ("&" + urlencode({"notice": notice}) if notice else ""),
+        headers={"Cache-Control": "no-store"},
     )
 
 
-def precinct_new_form(session_token: str | None = None) -> Response:
+def precinct_new_form(session_token: str | None = None, city_id: str = "") -> Response:
     try:
         precinctService.administrator(session_token)
     except PermissionError:
         return _denied()
+    choices = precinctService.choices_for_new()
+    picked = _positive(city_id)
+    if city_id and picked not in {identifier for identifier, _ in choices}:
+        logger.warning("Precinct creation form rejected: status=400 field=city_id")
+        return message_response("Select an existing city.", HTTPStatus.BAD_REQUEST)
     return new_page(
         generate_csrf_token(session_token, CSRF_SCOPE),
-        precinctService.choices_for_new(),
+        choices,
+        values={"city_id": str(picked) if picked else ""},
     )
 
 
@@ -231,36 +240,6 @@ def precinct_coverage_remove(
         return "coverage_removed"
 
     return _mutation(session_token, csrf_token, submission, remove)
-
-
-def precinct_constituency_link(
-    session_token: str | None = None, csrf_token: str = "", **submission: object
-) -> Response:
-    def link(actor: int, precinct_id: int, values: dict[str, str]) -> str:
-        constituency_id = _positive(values.get("constituency_id"))
-        if constituency_id is None:
-            raise PrecinctError({"constituency_id": "Select a constituency"})
-        changed = PrecinctConstituency.link(
-            precinct_id,
-            actor_user_id=actor,
-            elected_body=values.get("elected_body", ""),
-            constituency_id=constituency_id,
-        )
-        return "linked" if changed else "unchanged"
-
-    return _mutation(session_token, csrf_token, submission, link)
-
-
-def precinct_constituency_unlink(
-    session_token: str | None = None, csrf_token: str = "", **submission: object
-) -> Response:
-    def unlink(actor: int, precinct_id: int, values: dict[str, str]) -> str:
-        PrecinctConstituency.unlink(
-            precinct_id, values.get("elected_body", ""), actor_user_id=actor
-        )
-        return "unlinked"
-
-    return _mutation(session_token, csrf_token, submission, unlink)
 
 
 def precinct_manager_assign(

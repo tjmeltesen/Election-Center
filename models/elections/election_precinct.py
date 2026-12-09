@@ -81,7 +81,7 @@ class ElectionPrecinct(SQLModel, table=True):
         Raises ValueError for invalid inputs. The database enforces foreign keys
         and uniqueness of the composite key.
         """
-        from models.ballot_aggregation import lock_election
+        from models.elections.guards import lock_election
 
         missing = {
             field: "Field required"
@@ -110,7 +110,7 @@ class ElectionPrecinct(SQLModel, table=True):
             ValueError: Original IDs are not positive, inputs are invalid, or the
                 original election/precinct link no longer exists.
         """
-        from models.ballot_aggregation import lock_election
+        from models.elections.guards import lock_election
 
         if (
             self.election_id is None
@@ -150,7 +150,7 @@ class ElectionPrecinct(SQLModel, table=True):
         )
 
     def _require_no_ballot(self) -> None:
-        from models.ballot_aggregation import retained_ballot_exists
+        from models.elections.guards import retained_ballot_exists
 
         if retained_ballot_exists(self.election_id, precinct_id=self.precinct_id):
             raise ValueError(
@@ -159,7 +159,7 @@ class ElectionPrecinct(SQLModel, table=True):
 
     def remove(self) -> None:
         """Remove participation unless a retained ballot depends on it."""
-        from models.ballot_aggregation import lock_election
+        from models.elections.guards import lock_election
 
         if (
             self.election_id is None

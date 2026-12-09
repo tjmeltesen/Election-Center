@@ -7,8 +7,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from http import HTTPStatus
-from pathlib import Path
-from string import Template
 from typing import Literal
 
 from sqlalchemy.exc import IntegrityError
@@ -16,7 +14,8 @@ from sqlalchemy.exc import IntegrityError
 from models.auditing.audit import Audit
 from models.auditing.audit_action import AuditAction
 from models.dbservice import DBService
-from models.users.account import Account
+from models.precincts import assign_voter
+from models.users.account import ACCOUNT_MANAGER_ROLES, Account
 from models.users.address import Address
 from models.users.role import Role
 from models.users.user import User
@@ -48,12 +47,6 @@ class AccountCreationValidationError(ValueError):
 
 logger = get_logger(__name__)
 _DUPLICATE_KEY = re.compile(r"\bfor key ['`\"]([^'`\"]+)['`\"]", re.IGNORECASE)
-_CREATION_EMAIL_TEMPLATE = (
-    Path(__file__).resolve().parents[2]
-    / "views"
-    / "notifications"
-    / "account_created.txt"
-)
 
 
 def create_account(
@@ -61,14 +54,18 @@ def create_account(
 ) -> AccountCreationResult:
     """Authorize and provision normalized form fields through the atomic models."""
     # Even direct service calls must authenticate before doing provisioning work.
-    Audit.resolve_actor(session_token)
+    actor_user_id = Audit.resolve_actor(
+        session_token, allowed_roles=ACCOUNT_MANAGER_ROLES
+    )
     try:
         normalized_account = validate_creation(data)
     except ValueError as error:
         raise AccountCreationValidationError(error.args[0]) from None
     temporary_password = secrets.token_urlsafe(24)
     password_hash = User.hash_for_storage(temporary_password)
-    user_id = _save_created_account(normalized_account, session_token, password_hash)
+    user_id = _save_created_account(
+        normalized_account, session_token, password_hash, actor_user_id=actor_user_id
+    )
     outcome = _send_creation_notification(
         user_id, normalized_account["email"], password_hash, temporary_password
     )
@@ -76,7 +73,11 @@ def create_account(
 
 
 def _save_created_account(
-    account_input: Mapping[str, str], session_token: str | None, password_hash: str
+    account_input: Mapping[str, str],
+    session_token: str | None,
+    password_hash: str,
+    *,
+    actor_user_id: int,
 ) -> int:
     """Persist the account graph and translate only known duplicate violations."""
     try:
@@ -106,7 +107,10 @@ def _save_created_account(
                 user_id=account.user_id,
                 street=account_input["address"],
                 zip_code=account_input["zip_code"],
+                zip_plus4=account_input["zip_plus4"] or None,
             )
+            if role.role_name == "Voter":
+                assign_voter(account.user_id, actor_user_id=actor_user_id)
     except IntegrityError as error:
         match = _DUPLICATE_KEY.search(str(error.orig))
         field = match.group(1).rsplit(".", 1)[-1] if match else ""
@@ -147,7 +151,7 @@ def resend_credentials(
     if user_id <= 0:
         raise ValueError("Select an existing account")
     with DBService.credential_lock(user_id):
-        actor = Audit.resolve_actor(session_token)
+        actor = Audit.resolve_actor(session_token, allowed_roles=ACCOUNT_MANAGER_ROLES)
         temporary_password = secrets.token_urlsafe(24)
         password_hash = User.hash_for_storage(temporary_password)
         with DBService.transaction():
@@ -205,20 +209,15 @@ def _send_current_credentials(
 
 
 def _creation_email(email: str, temporary_password: str) -> Email:
-    body = Template(_CREATION_EMAIL_TEMPLATE.read_text(encoding="utf-8")).substitute(
-        email=email, temporary_password=temporary_password
+    body = (
+        f"An Elections Center account has been created for {email}.\n\n"
+        f"Temporary password: {temporary_password}\n\n"
+        "Sign in and choose a new password before using the account. "
+        "If you did not expect this account, contact your election office.\n"
     )
     return Email.build_email(
         to=email, subject="Your account is ready for password setup", body=body
     )
-
-
-_CHANGE_EMAIL_TEMPLATE = (
-    Path(__file__).resolve().parents[2]
-    / "views"
-    / "notifications"
-    / "account_changed.txt"
-)
 
 
 @dataclass(frozen=True)
@@ -245,12 +244,12 @@ class AccountChangeNotice:
                 access += (
                     " You must complete password setup before accessing the system."
                 )
-        body = Template(_CHANGE_EMAIL_TEMPLATE.read_text(encoding="utf-8")).substitute(
-            property_name=self.property_name,
-            previous_value=self.previous_value,
-            new_value=self.new_value,
-            changed_at=self.changed_at.strftime("%Y-%m-%d %H:%M:%S UTC"),
-            access=access,
+        body = (
+            f"Your Elections Center account {self.property_name} has changed.\n"
+            f"Previous value: {self.previous_value}\n"
+            f"New value: {self.new_value}\n"
+            f"Changed at: {self.changed_at:%Y-%m-%d %H:%M:%S} UTC\n\n"
+            f"{access}\n"
         )
         GmailService().send_email(
             Email.build_email(

@@ -1,7 +1,0 @@
-Your account $property_name has changed.
-
-Previous $property_name: $previous_value
-New $property_name: $new_value
-Change time: $changed_at
-
-$access

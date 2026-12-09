@@ -1,2 +1,0 @@
-Your Voter application has been denied. Your account cannot sign in.
-$reason

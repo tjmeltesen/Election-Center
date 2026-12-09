@@ -21,6 +21,7 @@ from sqlmodel import (
 )
 
 from models.dbservice import DBService
+from models.geographic.dependencies import require_unused_for_parent_change
 from models.geographic.errors import (
     GeographyValidationError,
     field_errors,
@@ -46,7 +47,7 @@ class CountyBase(SQLModel):
 
 
 class County(SQLModel, table=True):
-    """County table with a fixed state parent and validated name changes."""
+    """County table with validated names and unused-only parent changes."""
 
     __tablename__: ClassVar[str] = "county"
     __table_args__ = (
@@ -127,8 +128,8 @@ class County(SQLModel, table=True):
     def update(self, *, actor_user_id: int, **values: object) -> bool:
         """Validate supplied CountyBase fields and audit stored changes.
 
-        Omitted fields remain unchanged; parent moves are rejected by the input
-        schema. Locks the stored row while comparing and saving changes, and only
+        Omitted fields remain unchanged; parent moves require an unused row.
+        Locks the stored row while comparing and saving changes, and only
         updates this instance after the transaction succeeds.
 
         Returns True when a value changed. Raises ValueError for invalid input or
@@ -137,8 +138,6 @@ class County(SQLModel, table=True):
         """
         if self.county_id is None or self.county_id <= 0:
             raise ValueError("An existing county is required")
-        if "state_id" in values:
-            raise ValueError({"state_id": "Extra inputs are not permitted"})
         try:
             submitted = CountyBase.model_validate(values)
         except ValidationError as error:
@@ -165,7 +164,9 @@ class County(SQLModel, table=True):
                 }
                 if not changes:
                     return False
-                labels = {"county_name": "name"}
+                if "state_id" in changes:
+                    require_unused_for_parent_change("county", self.county_id)
+                labels = {"county_name": "name", "state_id": "state"}
                 summary = "; ".join(
                     f"{labels.get(name, name)}: {getattr(previous, name)} -> {value}"
                     for name, value in changes.items()

@@ -7,6 +7,7 @@ import pytest
 from controllers.geography_edit_views import LEVEL_PLURALS
 from models.dbservice import DBService
 from models.geographic import Precinct
+from support.http import page_data
 from support.uc05 import (
     _add,
     _col,
@@ -18,33 +19,26 @@ from support.uc05 import (
     _id,
     _post,
     _td,
-    ADMIN,
     DELETE,
     DENIED,
     EDIT,
     geography_data,
     GEOGRAPHY_MODELS,
     NEW,
-    POLL,
     UNITS,
 )
 
 
-@pytest.mark.parametrize("token", [ADMIN, POLL])
-def test_staff_open_each_level_and_see_its_units(token: str) -> None:
-    assert b"Electoral geography" in _get("/geography", token)[1]
+def test_administrator_opens_each_level_and_sees_its_units() -> None:
     for level, plural in LEVEL_PLURALS.items():
-        column = getattr(GEOGRAPHY_MODELS[level], UNITS[level].name)
+        name_field = UNITS[level].name
+        column = getattr(GEOGRAPHY_MODELS[level], name_field)
         names = DBService.execute(select(column).order_by(column)).all()
-        status, body = _get(f"/geography?level={level}", token)
-        assert (
-            status == 200
-            and f'id="level-heading">{plural.capitalize()}<'.encode() in body
-        )
-        assert all(_td(n) in body for n in names)
-        assert body.index(_td(names[0])) < body.index(_td(names[-1]))
-        assert f'href="/geography/new?level={level}"'.encode() in body
-        assert body.count(f"edit?level={level}&amp;unit_id=".encode()) == len(names)
+        status, body = _get(f"/geography?level={level}")
+        assert status == 200
+        data = page_data(body)
+        assert data["level"] == level
+        assert [record[name_field] for record in data[plural]] == list(names)
 
 
 def test_lists_filter_by_parent_and_reject_bad_filters() -> None:
@@ -74,7 +68,7 @@ def test_lists_filter_by_parent_and_reject_bad_filters() -> None:
         assert status == 400 and b'id="geography-rows"' not in body
 
 
-def test_voters_and_visitors_are_blocked() -> None:
+def test_geography_reads_and_writes_require_an_administrator() -> None:
     before, unit = _dump(), _id("precinct", "Precinct 2")
     page = f"level=precinct&unit_id={unit}"
     pages = ("/geography", f"{NEW}?level=county", f"{EDIT}?{page}", f"{DELETE}?{page}")
@@ -102,7 +96,6 @@ def test_add_saves_each_level_under_its_parent(level: str) -> None:
     else:
         assert _col(level, unit, u.parent_column) == _id(u.parent_level, u.default)
     assert _td("New Name") in _get(f"/geography?level={level}")[1]
-    assert _post(NEW, _add(level, "Poll Added", code="pa"), POLL)[0] == 201
 
 
 @pytest.mark.parametrize(
@@ -157,14 +150,20 @@ def test_edit_renames_and_reports_no_change(level: str) -> None:
 
 
 @pytest.mark.parametrize("level", ["county", "city", "precinct", "constituency"])
-def test_a_unit_cannot_be_moved_to_another_parent(level: str) -> None:
+def test_an_in_use_unit_cannot_be_moved_to_another_parent(level: str) -> None:
     u, before = UNITS[level], _dump()
     fields = _edit(
-        level, _id(level, u.existing), "X", parent_id=_id(u.parent_level, u.other)
+        level,
+        _id(level, u.busy, u.default or None),
+        "X",
+        parent_id=_id(u.parent_level, u.other),
     )
+    if level == "precinct":
+        fields["constituency_id"] = ""
     status, body = _post(EDIT, fields)
-    message = f"A {u.noun} can&#x27;t be moved to a different {u.parent_level}."
-    assert status == 400 and message.encode() in body and _dump() == before
+    assert status == 409
+    assert "in use" in page_data(body)["errors"]["parent_id"]
+    assert _dump() == before
     assert (
         _post(EDIT, _edit("state", _id("state", "Iowa"), "Iowa", parent_id="9"))[0]
         == 200
@@ -224,11 +223,10 @@ def test_every_problem_is_reported_together() -> None:
     fields = _edit(
         "precinct",
         _id("precinct", "Precinct 2"),
-        "precinct 1",
+        "precinct 3",
         constituency_id=_id("constituency", "District 1", "Omaha"),
-        parent_id=_id("city", "Omaha"),
+        parent_id=_id("city", "Coralville"),
     )
     status, body = _post(EDIT, fields)
     assert status == 409 and UNITS["precinct"].duplicate in body
-    assert b"can&#x27;t be moved to a different city" in body
     assert b"District 1 is in Omaha" in body and _dump() == before

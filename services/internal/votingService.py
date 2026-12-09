@@ -4,24 +4,21 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from http import HTTPStatus
-from typing import Mapping
+from typing import Any, Mapping
 
-from pydantic import ValidationError
 from sqlmodel import col, select
 
-from models import ballot_aggregation as store
 from models.auditing.audit_action import AuditAction
 from models.auditing.precinct_audit import record_precinct_event
-from models.ballot_aggregation import BallotError
 from models.dbservice import DBService
-from models.elections.ballot import Ballot, BallotSnapshot, BallotStatus
+from models.elections import guards
+from models.elections.ballot import Ballot, getBallot, getRaces
 from models.elections.candidate import Candidate
 from models.elections.election import Election
 from models.elections.election_eligibility import ElectionEligibility
 from models.elections.participation import ElectionParticipation
 from models.geographic.precinct import Precinct
 from models.precincts import snapshot_started
-from services.internal import ballotService
 
 ABSTAIN = "abstain"
 RACE_PREFIX = "race_"
@@ -30,8 +27,6 @@ UNAVAILABLE = "This ballot is not open for voting right now."
 
 
 class VotingError(Exception):
-    """A safe message and HTTP status; it never echoes a selection."""
-
     def __init__(self, message: str, status: HTTPStatus) -> None:
         super().__init__(message)
         self.message = message
@@ -57,12 +52,11 @@ class VoterElection:
 
 @dataclass(frozen=True)
 class OpenBallot:
-    snapshot: BallotSnapshot
-    revision: int
+    content: dict[str, Any]
+    ballot_id: int
 
 
 def _eligibility(user_id: int, election_id: int, *, lock: bool = False) -> int:
-    """Return the snapshot precinct for an eligible voter, else raise 404."""
     query = select(ElectionEligibility.precinct_id).where(
         col(ElectionEligibility.election_id) == election_id,
         col(ElectionEligibility.user_id) == user_id,
@@ -75,22 +69,60 @@ def _eligibility(user_id: int, election_id: int, *, lock: bool = False) -> int:
     return int(precinct_id)
 
 
-def _view(election_id: int, precinct_id: int) -> ballotService.BallotView:
-    election, precinct = store.read_pair(election_id, precinct_id)
-    return ballotService.load_ballot(election, precinct, lock=False)
+def _is_open(ballot: Ballot, election: Election, now: datetime) -> bool:
+    """UC12/UC13: voting only while the manager-activated window is open."""
+    if ballot.activation_start is None or ballot.activation_end is None:
+        return False
+    if now < election.start_date or now >= election.end_date:
+        return False
+    return ballot.activation_start <= now < ballot.activation_end
 
 
-def _is_open(view: ballotService.BallotView) -> bool:
-    return (
-        view.ballot is not None
-        and view.snapshot is not None
-        and not view.outdated
-        and view.status == BallotStatus.ACTIVE
-    )
+def _ui_content(
+    election: Election, precinct: Precinct, ballot: Ballot
+) -> dict[str, Any]:
+    races = getRaces(ballot)
+    if not races:
+        raise VotingError(UNAVAILABLE, HTTPStatus.CONFLICT)
+    return {
+        "election_name": election.name,
+        "precinct_name": precinct.precinct_name,
+        "races": [
+            {
+                "race_id": race.race_id,
+                "name": race.name,
+                "candidates": [
+                    {
+                        "candidate_id": candidate.candidate_id,
+                        "name": candidate.name,
+                        "party_affiliation": candidate.party_affiliation,
+                        "biography": candidate.biography,
+                        "platform_summary": candidate.platform_summary,
+                    }
+                    for candidate in race.candidates
+                ],
+            }
+            for race in races
+        ],
+    }
+
+
+def voter_election_schedule() -> dict[str, list[Election]]:
+    now = guards.database_utc_now()
+    elections = DBService.execute(
+        select(Election)
+        .where(col(Election.end_date) > now)
+        .order_by(col(Election.start_date), col(Election.election_id))
+    ).all()
+    return {
+        "in_progress": [
+            election for election in elections if election.start_date <= now
+        ],
+        "upcoming": [election for election in elections if election.start_date > now],
+    }
 
 
 def voter_elections(user_id: int) -> list[VoterElection]:
-    """Elections in which this Voter is eligible, with their ballot state."""
     snapshot_started()
     rows = DBService.execute(
         select(Election, Precinct)
@@ -105,18 +137,19 @@ def voter_elections(user_id: int) -> list[VoterElection]:
         .order_by(col(Election.end_date).desc(), col(Election.election_id))
     ).all()
     voted = ElectionParticipation.elections_voted(user_id)
+    now = guards.database_utc_now()
     result = []
     for election, precinct in rows:
         if election.election_id in voted:
             state = VoterBallotState.VOTED
         else:
             try:
-                view = _view(election.election_id, precinct.precinct_id)
-            except BallotError:
-                view = None
-            if view is not None and _is_open(view):
+                ballot = getBallot(election.election_id, precinct.precinct_id)
+            except ValueError:
+                ballot = None
+            if ballot is not None and _is_open(ballot, election, now):
                 state = VoterBallotState.OPEN
-            elif view is not None and view.checked_at >= election.end_date:
+            elif now >= election.end_date:
                 state = VoterBallotState.CLOSED
             else:
                 state = VoterBallotState.NOT_OPEN
@@ -134,30 +167,26 @@ def voter_elections(user_id: int) -> list[VoterElection]:
 
 
 def open_ballot(user_id: int, election_id: int) -> OpenBallot:
-    """The voter's precinct ballot, if they may vote on it now (UC05 step 11)."""
+    """UC13.1: voter opens precinct ballot races (vote or abstain per race)."""
     snapshot_started()
     precinct_id = _eligibility(user_id, election_id)
     if ElectionParticipation.has_voted(election_id, user_id):
-        raise VotingError(ALREADY_VOTED, HTTPStatus.CONFLICT)  # UC05-A1
+        raise VotingError(ALREADY_VOTED, HTTPStatus.CONFLICT)
     try:
-        view = _view(election_id, precinct_id)
-    except BallotError:
+        election, precinct = guards.read_pair(election_id, precinct_id)
+        ballot = getBallot(election_id, precinct_id)
+    except ValueError:
         raise VotingError(UNAVAILABLE, HTTPStatus.CONFLICT) from None
-    if not _is_open(view):
+    if not _is_open(ballot, election, guards.database_utc_now()):
         raise VotingError(UNAVAILABLE, HTTPStatus.CONFLICT)
-    assert view.ballot is not None and view.snapshot is not None
-    return OpenBallot(view.snapshot, view.ballot.revision)
+    return OpenBallot(_ui_content(election, precinct, ballot), ballot.ballot_id)
 
 
 def read_selections(
-    snapshot: BallotSnapshot, form: Mapping[str, object]
+    content: dict[str, Any], form: Mapping[str, object]
 ) -> dict[int, int | None]:
-    """Map every ballot race to one of its candidates or to None (abstain).
-
-    Each race must be answered exactly once, with a candidate from that race or
-    an explicit abstention; anything else rejects the whole ballot (UC05-A2).
-    """
-    races = {race.race_id: race for race in snapshot.races}
+    """UC13.3: map form choices to a per-race summary (candidate or abstain)."""
+    races = {race["race_id"]: race for race in content["races"]}
     submitted = {
         key: value for key, value in form.items() if key.startswith(RACE_PREFIX)
     }
@@ -182,7 +211,7 @@ def read_selections(
         if value == ABSTAIN:
             selections[race_id] = None
             continue
-        allowed = {candidate.candidate_id for candidate in race.candidates}
+        allowed = {candidate["candidate_id"] for candidate in race["candidates"]}
         if not (value.isascii() and value.isdecimal()) or int(value) not in allowed:
             raise VotingError(
                 "Your ballot contained an invalid selection. Reload and try again.",
@@ -192,47 +221,27 @@ def read_selections(
     return selections
 
 
-def cast_vote(
-    user_id: int, election_id: int, revision: int, form: Mapping[str, object]
-) -> None:
-    """Cast the voter's ballot atomically; returns nothing about the vote.
-
-    The ballot is locked and rechecked as Active (UC03-FR06), the voter's
-    eligibility row is locked so a repeated submission waits and then fails
-    as already voted, and every count, the participation row and the audit
-    commit together or not at all.
-    """
+def cast_vote(user_id: int, election_id: int, form: Mapping[str, object]) -> None:
+    """UC13 / UC13.5 / UC13.6: cast once; audit that voter voted; never store choices."""
     snapshot_started()
     with DBService.transaction():
         precinct_id = _eligibility(user_id, election_id)
         try:
-            available = ballotService.require_available_ballot(election_id, precinct_id)
-        except BallotError:
+            election, precinct = guards.lock_pair(election_id, precinct_id)
+            ballot = getBallot(election_id, precinct_id, lock=True)
+        except ValueError:
             raise VotingError(UNAVAILABLE, HTTPStatus.CONFLICT) from None
+        if not _is_open(ballot, election, guards.database_utc_now()):
+            raise VotingError(UNAVAILABLE, HTTPStatus.CONFLICT)
         _eligibility(user_id, election_id, lock=True)
         if ElectionParticipation.has_voted(election_id, user_id, lock=True):
             raise VotingError(ALREADY_VOTED, HTTPStatus.CONFLICT)
-        if available.revision != revision:
-            raise VotingError(
-                "This ballot changed while you were voting. Review it again.",
-                HTTPStatus.CONFLICT,
-            )
-        stored = DBService.execute(
-            select(Ballot.snapshot).where(col(Ballot.ballot_id) == available.ballot_id)
-        ).one()
-        try:
-            snapshot = BallotSnapshot.model_validate(stored)
-        except ValidationError:
-            raise VotingError(UNAVAILABLE, HTTPStatus.CONFLICT) from None
-        selections = read_selections(snapshot, form)
-        # Increment in a fixed order so the statement sequence does not mirror
-        # the order of the voter's choices.
+        selections = read_selections(_ui_content(election, precinct, ballot), form)
         for candidate_id in sorted(c for c in selections.values() if c is not None):
             Candidate.increment_vote_count(candidate_id)
         DBService.execute(
             ElectionParticipation(election_id=election_id, user_id=user_id)
         )
-        # UC05-FR03: the audit records the voter voted, never the counts changed.
         record_precinct_event(
             AuditAction.VOTE_CAST,
             actor_user_id=user_id,

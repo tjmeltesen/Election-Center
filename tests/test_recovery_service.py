@@ -101,7 +101,7 @@ def test_invalid_confirmation_stays_on_code_form():
     with mock.patch.object(Recovery, "validate_recovery_code", side_effect=ValueError):
         response = recovery.one_time_code_validation(CODE, None)
     assert response.status == 400 and b"Invalid or expired code" in response.body
-    assert b'action="/code-confirmation"' in response.body
+    assert b'"screen": "CodeConfirmationView"' in response.body
 
 
 @pytest.fixture

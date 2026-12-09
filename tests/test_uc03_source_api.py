@@ -118,7 +118,7 @@ def test_shared_configuration_preserves_source_ids_and_manager_scope(
         ).candidate_id
         == first.candidate_id
     )
-    assert [row.name for row in Candidate.list_for_race(race.race_id)] == [
+    assert [row.name for row in Candidate.list_for_race_id(race.race_id)] == [
         second.name,
         "Cameron",
     ]
@@ -166,5 +166,5 @@ def test_candidate_vote_count_increments_only_selected_candidate(
     assert first.vote_count == second.vote_count == 0
     assert Candidate.increment_vote_count(first.candidate_id).vote_count == 1
     assert Candidate.increment_vote_count(first.candidate_id).vote_count == 2
-    counts = [row.vote_count for row in Candidate.list_for_race(race.race_id)]
+    counts = [row.vote_count for row in Candidate.list_for_race_id(race.race_id)]
     assert counts == [2, 0]

@@ -106,11 +106,11 @@ def test_forged_or_missing_form_tokens_are_refused() -> None:
 
 
 def test_audit_log_records_every_change_and_only_changes() -> None:
-    admin, poll = _user("geo-admin@example.com"), _user("geo-poll@example.com")
+    admin = _user("geo-admin@example.com")
     iowa = _id("state", "Iowa")
     assert _post(NEW, _add("county", "Cedar"))[0] == 201
     cedar = _id("county", "Cedar")
-    assert _post(EDIT, _edit("county", cedar, "Cedar Valley"), POLL)[0] == 200
+    assert _post(EDIT, _edit("county", cedar, "Cedar Valley"))[0] == 200
     assert _post(NEW, _add("constituency", "District 9"))[0] == 201
     assert _post(DELETE, _delete("county", cedar))[0] == 200
     created, updated, other, deleted = _events()
@@ -122,7 +122,7 @@ def test_audit_log_records_every_change_and_only_changes() -> None:
     ]
     assert [e.actor_user_id for e in (created, updated, other, deleted)] == [
         admin,
-        poll,
+        admin,
         admin,
         admin,
     ]
