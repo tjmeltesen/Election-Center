@@ -24,14 +24,36 @@ const url = (path, values = {}) =>
       ([, v]) => v !== undefined && v !== null && v !== "",
     ),
   );
+const centralTimeZone = "America/Chicago";
+const utcDate = (value) =>
+  new Date(
+    /(?:Z|[+-]\d\d:?\d\d)$/.test(value)
+      ? value
+      : value.replace(" ", "T") + "Z",
+  );
 const dateTime = (value) =>
   value
-    ? new Date(
-        /(?:Z|[+-]\d\d:?\d\d)$/.test(value)
-          ? value
-          : value.replace(" ", "T") + "Z",
-      ).toLocaleString()
+    ? utcDate(value).toLocaleString("en-US", {
+        timeZone: centralTimeZone,
+        timeZoneName: "short",
+      })
     : "Not set";
+function centralDateTimeInput(value) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: centralTimeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(utcDate(value))
+      .map(({ type, value }) => [type, value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
 function text(selector, value, root = document) {
   const node = $(selector, root);
   if (node) node.textContent = value ?? "";
@@ -156,21 +178,6 @@ function pagination(result, path, query = {}) {
   if (result.page < result.pages)
     append("Next", url(path, { ...query, page: result.page + 1 }));
 }
-function precinctChoices(choices, picked = []) {
-  const root = $("[data-precinct-choices]");
-  if (!root) return;
-  root.replaceChildren();
-  choices.forEach(([value, label]) => {
-    const row = $(
-      "#precinct-choice-template",
-    ).content.firstElementChild.cloneNode(true);
-    const input = $("input", row);
-    input.value = value;
-    input.checked = picked.map(String).includes(String(value));
-    text("span", label, row);
-    root.append(row);
-  });
-}
 async function fetchData(path) {
   const response = await fetch(path, {
     headers: { Accept: "application/json" },
@@ -228,17 +235,41 @@ screens["voting-guide"] = () => {};
 screens.home = async (d) => {
   if (d.role === "Voter") {
     title(`Welcome, ${d.name}`);
-    const payload = await fetchData("/vote"),
-      active = payload.data.elections.find((item) => item.state === "Open");
+    const { data } = await fetchData("/vote?overview=1");
+    const { in_progress: inProgress, upcoming } = data.schedule;
+    const ballots = new Map(
+      data.elections.map((item) => [item.election_id, item]),
+    );
     text(
       "[data-home-precinct]",
-      payload.data.elections[0]?.precinct_name ||
+      data.elections[0]?.precinct_name ||
         "No election precinct assigned",
     );
-    text(
-      "[data-home-election]",
-      active?.name || "No election is open for voting",
+    const headers = ["Election", "Opens", "Closes"];
+    const electionCells = (item) => [
+      e(item.name),
+      e(dateTime(item.start_date)),
+      e(dateTime(item.end_date)),
+    ];
+    table(
+      "in-progress",
+      [...headers, "Your ballot"],
+      inProgress.map((item) => {
+        const ballot = ballots.get(item.election_id);
+        const action =
+          ballot?.state === "Open"
+            ? link(
+                "Open ballot",
+                url("/vote/ballot", { election_id: item.election_id }),
+              )
+            : pill(ballot?.state || "No ballot available");
+        return [...electionCells(item), action];
+      }),
     );
+    table("upcoming", headers, upcoming.map(electionCells));
+    visible("[data-in-progress-elections]", inProgress.length > 0);
+    visible("[data-upcoming-elections]", upcoming.length > 0);
+    visible("[data-no-elections]", inProgress.length === 0 && upcoming.length === 0);
   }
 };
 screens["sign-in"] = (d) => fillForm("form", d);
@@ -261,7 +292,7 @@ for (const name of ["ElectionResultView", "GeographyResultView"])
     setLink(
       "[data-back]",
       name === "ElectionResultView"
-        ? url("/elections", { tab: d.tab })
+        ? "/elections"
         : url("/geography", { level: d.level }),
       "Back to records",
     );

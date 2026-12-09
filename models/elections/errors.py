@@ -1,6 +1,6 @@
 """Election form inputs and the errors the election pages show."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http import HTTPStatus
 
 from sqlalchemy.exc import IntegrityError
@@ -15,6 +15,8 @@ class ElectionInput:
     start_time: str = ""
     end_time: str = ""
     precinct_ids: tuple[str, ...] = ()
+    end_date: str = ""
+    time_zone: str = "UTC"
 
 
 @dataclass
@@ -38,6 +40,18 @@ class CandidateInput:
     party_affiliation: str = ""
     biography: str = ""
     platform_summary: str = ""
+
+
+@dataclass
+class CandidateSetupInput(CandidateInput):
+    existing_candidate_id: str = ""
+
+
+@dataclass
+class RaceSetupInput:
+    race: RaceInput | None = None
+    candidates: list[CandidateSetupInput] = field(default_factory=list)
+    existing_race_id: str = ""
 
 
 class ElectionValidationError(ValueError):

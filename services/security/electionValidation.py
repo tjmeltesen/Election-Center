@@ -14,6 +14,7 @@ from models.elections.errors import (
     RaceInput,
 )
 from services.security.submissionValidation import normalize_name, parsed_date
+from services.timezones import CENTRAL, CENTRAL_TIME_ZONE, central_to_utc
 
 # the longest title, office or candidate name that fits the columns
 NAME_LIMIT = 255
@@ -98,13 +99,20 @@ def check_election_input(
     if problem is not None:
         errors["title"] = problem
 
-    # polling date: a real calendar date, a new election can't be in the past (UTC)
+    if data.time_zone not in ("UTC", CENTRAL_TIME_ZONE):
+        errors["time_zone"] = "Select a supported time zone"
+
     polling_date = data.polling_date.strip()
     polling_day = parsed_date(polling_date) if polling_date else None
+    today = datetime.now(CENTRAL if data.time_zone == CENTRAL_TIME_ZONE else UTC).date()
     if polling_day is None:
         errors["polling_date"] = "Enter the polling date as YYYY-MM-DD"
-    elif creating and polling_day < datetime.now(UTC).date():
+    elif creating and polling_day < today:
         errors["polling_date"] = "The polling date cannot be in the past"
+    end_date = data.end_date.strip()
+    closing_day = parsed_date(end_date) if end_date else polling_day
+    if end_date and closing_day is None:
+        errors["end_date"] = "Enter the closing date as YYYY-MM-DD"
 
     # start and end: real times of day, polls have to close after they open
     start_time = data.start_time.strip()
@@ -115,8 +123,23 @@ def check_election_input(
         errors["start_time"] = "Enter the start time as HH:MM"
     if ends is None:
         errors["end_time"] = "Enter the end time as HH:MM"
-    elif starts is not None and ends <= starts:
+    elif (
+        starts is not None
+        and polling_day is not None
+        and closing_day is not None
+        and datetime.combine(closing_day, ends) <= datetime.combine(polling_day, starts)
+    ):
         errors["end_time"] = "The end time must be after the start time"
+    if data.time_zone == CENTRAL_TIME_ZONE:
+        for field, day, value in (
+            ("start_time", polling_day, starts),
+            ("end_time", closing_day, ends),
+        ):
+            if day is not None and value is not None and field not in errors:
+                try:
+                    central_to_utc(datetime.combine(day, value))
+                except ValueError as error:
+                    errors[field] = str(error)
 
     # precincts: at least one, each picked from the list, no repeats
     precinct_ids, problem = _checked_precincts(data.precinct_ids)
@@ -130,6 +153,8 @@ def check_election_input(
             start_time=start_time,
             end_time=end_time,
             precinct_ids=precinct_ids,
+            end_date=end_date,
+            time_zone=data.time_zone,
         ),
         errors,
     )

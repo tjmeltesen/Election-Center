@@ -115,7 +115,7 @@
             role="region"
             aria-label="Election, Polling closes, Ballot, Action"
           >
-            <table data-table="records">
+            <table data-table="records" hidden>
               <thead>
                 <tr>
                   <th scope="col">Election</th>
@@ -126,9 +126,8 @@
               </thead>
               <tbody></tbody>
             </table>
-            <p data-empty="records" hidden>
-              You are not eligible for any election yet. Eligibility is set
-              when an election starts, from the precinct covering your ZIP+4.
+            <p data-empty="records" role="status" hidden>
+              No elections at this time
             </p>
           </div>
         </section>

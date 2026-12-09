@@ -100,10 +100,7 @@
           <div class="heading-line">
             <div>
               <h1>Set up an election</h1>
-              <p>
-                Choose the jurisdiction, polling times, and precincts that will
-                participate.
-              </p>
+              <p>Set the polling window, precincts, races, and candidates.</p>
             </div>
           </div>
         </header>
@@ -117,25 +114,42 @@
             <input name="csrf_token" type="hidden" /><input
               name="election_id"
               type="hidden"
-            />
+            /><input name="time_zone" type="hidden" />
             <div class="form-grid">
               <label class="field"
                 ><span>Election title</span
                 ><input name="title" type="text" required /></label
               ><label class="field"
-                ><span>Polling date (UTC)</span
+                ><span>Polling date (CST)</span
                 ><input name="polling_date" type="date" required /></label
               ><label class="field"
-                ><span>Polls open (UTC)</span
+                ><span>Polls open (CST)</span
                 ><input name="start_time" type="time" required /></label
               ><label class="field"
-                ><span>Polls close (UTC)</span
+                ><span>Closing date (CST, optional)</span
+                ><input name="end_date" type="date" /></label
+              ><label class="field"
+                ><span>Polls close (CST)</span
                 ><input name="end_time" type="time" required
               /></label>
             </div>
             <fieldset>
               <legend>Participating precincts</legend>
+              <div data-election-setup hidden>
+                <label class="field">
+                  <span>Filter by state, county, or city</span>
+                  <input data-geography-filter type="search" />
+                </label>
+                <p data-precinct-count role="status"></p>
+                <p data-no-geography hidden>No matching precincts.</p>
+              </div>
               <div class="choices" data-precinct-choices=""></div>
+            </fieldset>
+            <fieldset id="election-races" data-election-setup hidden>
+              <legend>Races</legend>
+              <input name="races" type="hidden" disabled />
+              <div data-races></div>
+              <button class="button secondary" data-add-race type="button">+ Add race</button>
             </fieldset>
             <div class="actions">
               <button class="button primary" type="submit">Save election</button
@@ -159,7 +173,50 @@
         ><input
           type="checkbox"
           name="precinct_ids" /><span></span></label></template
-    ><noscript
+    >
+    <template id="precinct-group-template">
+      <fieldset><legend></legend><div class="choices"></div></fieldset>
+    </template>
+    <template id="setup-race-template">
+      <fieldset>
+        <legend data-race-title>New race</legend>
+        <div class="form-grid">
+          <label class="field"><span>Race title</span><input data-field="race_title" required /></label>
+          <label class="field"><span>Office name</span><input data-field="office_name" required /></label>
+          <label class="field"><span>Term in years</span><input data-field="term_length" type="number" min="1" max="10" required /></label>
+          <label class="field"><span>Electoral constituency</span><select data-field="constituency_id" required></select></label>
+        </div>
+        <fieldset>
+          <legend data-race-precinct-title>Precincts voting in this race</legend>
+          <div class="choices" data-race-precincts></div>
+          <p data-precinct-warning class="field-error" role="status" hidden></p>
+        </fieldset>
+        <p data-setup-error class="field-error" hidden></p>
+        <h3>Candidates</h3>
+        <div data-candidates></div>
+        <div class="actions">
+          <button class="button secondary" data-add-candidate type="button">+ Add candidate</button>
+          <button class="button quiet" data-remove-race type="button">Remove race</button>
+          <a class="button secondary" data-release-race hidden>Release race</a>
+          <a class="button quiet" data-delete-race hidden>Delete race</a>
+        </div>
+      </fieldset>
+    </template>
+    <template id="setup-candidate-template">
+      <fieldset>
+        <legend>Candidate</legend>
+        <div class="form-grid">
+          <label class="field"><span>Full name</span><input data-field="full_name" required /></label>
+          <label class="field"><span>Party affiliation</span><input data-field="party_affiliation" /></label>
+          <label class="field"><span>Biography</span><textarea data-field="biography" rows="3"></textarea></label>
+          <label class="field"><span>Platform summary</span><textarea data-field="platform_summary" rows="3"></textarea></label>
+        </div>
+        <p data-setup-error class="field-error" hidden></p>
+        <button class="button quiet" data-remove-candidate type="button">Remove candidate</button>
+        <a class="button quiet" data-delete-candidate hidden>Delete candidate</a>
+      </fieldset>
+    </template>
+    <noscript
       >JavaScript is required to load election data and submit election
       workflows.</noscript
     >

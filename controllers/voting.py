@@ -86,15 +86,21 @@ def _ballot_page(
     )
 
 
-def vote_home(session_token: str | None = None) -> Response:
+def vote_home(session_token: str | None = None, overview: str = "") -> Response:
     try:
         user_id = _voter(session_token)
     except VotingError as error:
         return _problem(error)
+    overview_data = (
+        {"schedule": public_data(votingService.voter_election_schedule())}
+        if overview == "1"
+        else {}
+    )
     return _page(
         "vote-list",
         "My ballot",
         elections=public_data(votingService.voter_elections(user_id)),
+        **overview_data,
     )
 
 

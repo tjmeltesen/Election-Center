@@ -96,37 +96,60 @@
         <header class="page-heading">
           <h1>Voter overview</h1>
         </header>
-        <div class="dashboard-grid">
-          <section class="panel">
-            <header class="panel-head">
-              <div>
-                <h2>My precinct</h2>
-              </div>
-            </header>
-            <p><strong data-home-precinct=""></strong></p>
-          </section>
-          <section class="panel">
-            <header class="panel-head">
-              <div>
-                <h2>Election in progress</h2>
-              </div>
-            </header>
-            <p><strong data-home-election=""></strong></p>
-            <a class="button primary" href="/vote"
-              ><svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.65"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M4 12h15m-6-6 6 6-6 6" /></svg
-              >View my ballot</a
-            >
-          </section>
-        </div>
+        <section class="panel">
+          <header class="panel-head">
+            <h2>My precinct</h2>
+          </header>
+          <p><strong data-home-precinct=""></strong></p>
+        </section>
+        <p class="panel" data-no-elections role="status" hidden>
+          No elections at this time
+        </p>
+        <section class="panel" data-in-progress-elections hidden>
+          <header class="panel-head">
+            <h2 id="in-progress-title">Elections in progress</h2>
+          </header>
+          <div
+            class="table-wrap"
+            tabindex="0"
+            role="region"
+            aria-labelledby="in-progress-title"
+          >
+            <table data-table="in-progress">
+              <thead>
+                <tr>
+                  <th scope="col">Election</th>
+                  <th scope="col">Opens</th>
+                  <th scope="col">Closes</th>
+                  <th scope="col">Your ballot</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="panel" data-upcoming-elections hidden>
+          <header class="panel-head">
+            <h2 id="upcoming-title">Upcoming elections</h2>
+          </header>
+          <div
+            class="table-wrap"
+            tabindex="0"
+            role="region"
+            aria-labelledby="upcoming-title"
+          >
+            <table data-table="upcoming">
+              <thead>
+                <tr>
+                  <th scope="col">Election</th>
+                  <th scope="col">Opens</th>
+                  <th scope="col">Closes</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
       </main>
       <footer class="site-container preview-footer">
         <a class="brand" href="/">Elections Center</a>

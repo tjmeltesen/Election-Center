@@ -1,10 +1,13 @@
 "use strict";
 
-screens["vote-list"] = (d) =>
+screens["vote-list"] = (d) => {
+  const hasOpenBallot = d.elections.some((item) => item.state === "Open");
+  const elections = hasOpenBallot ? d.elections : [];
+  visible('[data-table="records"]', hasOpenBallot);
   table(
     "records",
     ["Election", "Precinct", "Opens", "Closes", "Action"],
-    d.elections.map((item) => [
+    elections.map((item) => [
       e(item.name),
       e(item.precinct_name),
       e(dateTime(item.start_date)),
@@ -17,6 +20,7 @@ screens["vote-list"] = (d) =>
         : pill(item.state),
     ]),
   );
+};
 screens["vote-ballot"] = (d) => {
   title(d.snapshot.election_name, d.snapshot.precinct_name);
   fillForm("main form", d.hidden);

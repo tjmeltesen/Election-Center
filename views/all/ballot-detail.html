@@ -161,7 +161,10 @@
             <div><h2>Approve activation window</h2></div>
           </header>
           <form action="/ballots/activate" method="post" data-json-submit="">
-            <input name="csrf_token" type="hidden" /><input
+            <input name="time_zone" type="hidden" /><input
+              name="csrf_token"
+              type="hidden"
+            /><input
               name="election_id"
               type="hidden"
             /><input name="precinct_id" type="hidden" /><input
@@ -170,13 +173,13 @@
             /><input name="proof" type="hidden" />
             <div class="form-grid">
               <label class="field"
-                ><span>Opening (UTC)</span
+                ><span>Opening (CST)</span
                 ><input
                   name="local_start"
                   type="datetime-local"
                   required /></label
               ><label class="field"
-                ><span>Cutoff (UTC)</span
+                ><span>Cutoff (CST)</span
                 ><input name="local_end" type="datetime-local" required
               /></label>
             </div>

@@ -23,15 +23,21 @@ screens.ballots = async (d) => {
     table(
       "records",
       creating
-        ? ["Election", "Precinct", "Opens (UTC)", "Closes (UTC)", "Action"]
+        ? [
+            "Election",
+            "Precinct",
+            "Opens (CST)",
+            "Closes (CST)",
+            "Action",
+          ]
         : ["Election", "Precinct", "Date", "Created", "Activated", "Action"],
       data.pairs.map((item) =>
         creating
           ? [
               e(item.election),
               e(item.precinct),
-              e(item.start),
-              e(item.end),
+              e(dateTime(item.start)),
+              e(dateTime(item.end)),
               link(
                 "Review ballot",
                 url("/ballots/preview", {
@@ -43,7 +49,7 @@ screens.ballots = async (d) => {
           : [
               e(item.election),
               e(item.precinct),
-              e(item.election_date),
+              e(centralDateTimeInput(item.start).slice(0, 10)),
               pill(item.created ? "Created" : "Not created"),
               pill(item.activated ? "Active" : "Inactive"),
               link(
@@ -68,12 +74,18 @@ screens.ballots = async (d) => {
   title("Precinct ballot", `${data.election} · ${data.precinct}`);
   facts("summary", [
     ["Created", data.created ? "Yes" : "No"],
-    ["Polling opens (UTC)", data.start],
-    ["Polling closes (UTC)", data.end],
+    ["Polling opens (CST)", dateTime(data.start)],
+    ["Polling closes (CST)", dateTime(data.end)],
     ...(!preview
       ? [
-          ["Activation opens (UTC)", data.activation_start],
-          ["Activation cutoff (UTC)", data.activation_end],
+          [
+            "Activation opens (CST)",
+            data.activation_start ? dateTime(data.activation_start) : null,
+          ],
+          [
+            "Activation cutoff (CST)",
+            data.activation_end ? dateTime(data.activation_end) : null,
+          ],
         ]
       : []),
   ]);
@@ -109,12 +121,9 @@ screens.ballots = async (d) => {
     fillForm(f, {
       ...ids,
       csrf_token: data.csrf,
-      local_start: (data.activation_start || data.start)
-        .replace(" ", "T")
-        .slice(0, 16),
-      local_end: (data.activation_end || data.end)
-        .replace(" ", "T")
-        .slice(0, 16),
+      time_zone: centralTimeZone,
+      local_start: centralDateTimeInput(data.activation_start || data.start),
+      local_end: centralDateTimeInput(data.activation_end || data.end),
     });
     fillForm("[data-deactivate]", { ...ids, csrf_token: data.csrf });
     visible("[data-deactivate]", data.activated);

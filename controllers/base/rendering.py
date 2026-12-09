@@ -32,8 +32,7 @@ PAGE_VIEWS = {
     "VoterSearchView": "all/directory.html",
     "VoterProfileView": "all/resident.html",
     "ElectionFormView": "admin/election-edit.html",
-    "RaceFormView": "admin/race-edit.html",
-    "CandidateFormView": "admin/candidate-edit.html",
+    "ElectionDashboardView": "admin/elections.html",
     "GeographyView": "admin/geography.html",
     "GeographyFormView": "admin/geography-edit.html",
     "ElectionDeleteView": "all/confirm.html",
@@ -60,12 +59,6 @@ def page_document(payload: dict[str, Any], request_path: str = "/") -> bytes:
             data.get("role"), "voter"
         )
         filename = f"{folder}/home.html"
-    elif screen == "ElectionDashboardView":
-        filename = {
-            "elections": "admin/elections.html",
-            "races": "admin/election-detail.html",
-            "candidates": "admin/race-detail.html",
-        }.get(data.get("tab"), "admin/elections.html")
     elif screen == "ballots":
         route = urlsplit(request_path)
         pair = parse_qs(route.query).get("election_id")

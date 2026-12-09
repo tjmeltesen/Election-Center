@@ -4,24 +4,10 @@ from dataclasses import dataclass, field
 from http import HTTPStatus
 
 from controllers.base.response import Response
-from models.elections import (
-    Candidate,
-    CandidateInput,
-    Election,
-    ElectionInput,
-    Race,
-    RaceInput,
-)
-
-
 from controllers.base.presentation import view_response
-
-ELECTION_TABS: dict[str, str] = {
-    "elections": "Elections",
-    "races": "Races",
-    "candidates": "Candidates",
-}
-
+from models.elections import Election, ElectionInput
+from models.elections.errors import RaceSetupInput
+from services.timezones import CENTRAL_TIME_ZONE
 
 TAB_NOUNS = {
     "elections": ("election", "elections"),
@@ -37,21 +23,11 @@ class ElectionDashboardView:
     message: str = ""
     title: str = "Election setup"
     elections: list[Election] = field(default_factory=list)
-    races: list[Race] = field(default_factory=list)
-    candidates: list[Candidate] = field(default_factory=list)
-    election_names: dict[int, str] = field(default_factory=dict)
-    constituency_names: dict[int, str] = field(default_factory=dict)
     election_precincts: dict[int, int] = field(default_factory=dict)
-    race_precincts: dict[int, int] = field(default_factory=dict)
-    election_choices: list[tuple[int, str]] = field(default_factory=list)
-    race_choices: list[tuple[int, str]] = field(default_factory=list)
     statuses: tuple[str, ...] = ()
     status: str = ""
     polling_date: str = ""
     title_filter: str = ""
-    election_id: str = ""
-    office: str = ""
-    race_id: str = ""
 
     def render(self, status: HTTPStatus | None = HTTPStatus.OK) -> Response:
         return view_response(self, status)
@@ -61,41 +37,15 @@ class ElectionDashboardView:
 class ElectionFormView:
     role: str
     csrf_token: str
-    data: ElectionInput = field(default_factory=ElectionInput)
+    data: ElectionInput = field(
+        default_factory=lambda: ElectionInput(time_zone=CENTRAL_TIME_ZONE)
+    )
     errors: dict[str, str] = field(default_factory=dict)
     election_id: int | None = None
-    precinct_choices: list[tuple[int, str]] = field(default_factory=list)
-
-    def render(self, status: HTTPStatus | None = HTTPStatus.OK) -> Response:
-        return view_response(self, status)
-
-
-@dataclass
-class RaceFormView:
-    role: str
-    csrf_token: str
-    data: RaceInput = field(default_factory=RaceInput)
-    errors: dict[str, str] = field(default_factory=dict)
-    race_id: int | None = None
-    election_choices: list[tuple[int, str]] = field(default_factory=list)
+    precinct_groups: dict[str, list[tuple[int, str]]] = field(default_factory=dict)
     constituency_choices: list[tuple[int, str]] = field(default_factory=list)
-    election_label: str = ""
-    constituency_label: str = ""
-    precinct_choices: list[tuple[int, str]] = field(default_factory=list)
-
-    def render(self, status: HTTPStatus | None = HTTPStatus.OK) -> Response:
-        return view_response(self, status)
-
-
-@dataclass
-class CandidateFormView:
-    role: str
-    csrf_token: str
-    data: CandidateInput = field(default_factory=CandidateInput)
-    errors: dict[str, str] = field(default_factory=dict)
-    candidate_id: int | None = None
-    race_choices: list[tuple[int, str]] = field(default_factory=list)
-    race_label: str = ""
+    races: list[RaceSetupInput] = field(default_factory=list)
+    saved_races: list[RaceSetupInput] = field(default_factory=list)
 
     def render(self, status: HTTPStatus | None = HTTPStatus.OK) -> Response:
         return view_response(self, status)

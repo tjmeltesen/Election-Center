@@ -1,6 +1,7 @@
 """S3-UC02: election, race and candidate setup through the public pages."""
 
 from datetime import date, datetime, timedelta, timezone
+import json
 from typing import Any
 from urllib.parse import urlencode
 
@@ -21,7 +22,7 @@ from models.geographic import City, Constituency, County, Precinct, State
 from models.users.user import User
 from services.security.hashing import generate_csrf_token, hash_password
 from support.database import reset_test_data
-from support.http import simulate_request
+from support.http import page_data, simulate_request
 from support.records import account
 
 PASSWORD_HASH = hash_password("plan-password", bytes.fromhex("44" * 16))
@@ -220,8 +221,14 @@ def _user(email: str) -> int:
     return _one(select(User.user_id).where(User.email == email))
 
 
-def _td(text: str) -> bytes:
-    return f"<td>{text}</td>".encode()
+def _names(body: bytes, collection: str) -> set[str]:
+    return {item["name"] for item in page_data(body)[collection]}
+
+
+def _assert_result(status: int, body: bytes, name: str, outcome: str) -> None:
+    assert status == (201 if outcome == "added" else 200)
+    data = page_data(body)
+    assert (data["name"], data["outcome"]) == (name, outcome)
 
 
 def _election_fields(title: str, precincts: tuple[str, ...], **extra: Any) -> dict:
@@ -261,47 +268,212 @@ def _candidate_fields(name: str, **extra: Any) -> dict:
     return fields
 
 
+def _add_to_saved_election(election_id: str, races: list[dict]):
+    election = _stored(Election, "election_id", int(election_id))
+    return _post(
+        E_EDIT,
+        {
+            "election_id": election_id,
+            "title": election.name,
+            "polling_date": election.start_date.date().isoformat(),
+            "start_time": election.start_date.strftime("%H:%M"),
+            "end_time": election.end_date.strftime("%H:%M"),
+            "precinct_ids": _election_precincts(election.election_id),
+            "races": json.dumps(races),
+        },
+    )
+
+
+def _add_race(fields: dict):
+    return _add_to_saved_election(fields["election_id"], [{"race": fields}])
+
+
+def _add_candidate(fields: dict):
+    race = _stored(Race, "race_id", int(fields["race_id"]))
+    return _add_to_saved_election(
+        str(race.election_id),
+        [{"existing_race_id": fields["race_id"], "candidates": [fields]}],
+    )
+
+
+def test_single_page_setup_saves_all_relationships_and_audits() -> None:
+    status, page = _get(E_NEW)
+    assert status == 200 and b"setup-race-template" in page
+    assert page_data(page)["precinct_groups"]
+    races = [
+        {
+            "race": _race_fields("US Senate-1", ("Precinct 1", "Precinct 2")),
+            "candidates": [_candidate_fields("Jane Sample")],
+        },
+        {
+            "race": _race_fields("US Congress-2", ("Precinct 2",)),
+            "candidates": [_candidate_fields("John Sample")],
+        },
+    ]
+    fields = _election_fields(
+        "NOV 22 General", ("Precinct 1", "Precinct 2"), races=json.dumps(races)
+    )
+    assert _post(E_NEW, fields)[0] == 201
+    election_id = _election("NOV 22 General")
+    for name, precincts, candidate in (
+        ("US Senate-1", ["Precinct 1", "Precinct 2"], "Jane Sample"),
+        ("US Congress-2", ["Precinct 2"], "John Sample"),
+    ):
+        race_id = _race(name)
+        assert _stored(Race, "race_id", race_id).election_id == election_id
+        assert _race_precincts(race_id) == [
+            _precinct(precinct) for precinct in precincts
+        ]
+        assert (
+            _stored(Candidate, "candidate_id", _candidate(candidate)).race_id == race_id
+        )
+    assert [event.action for event in _events()] == [
+        "election_created",
+        "race_created",
+        "candidate_created",
+        "race_created",
+        "candidate_created",
+    ]
+
+
+def test_single_page_setup_rolls_back_and_returns_an_invalid_candidate() -> None:
+    before = _dump()
+    fields = _election_fields(
+        "Incomplete Election",
+        ("Precinct 1",),
+        races=json.dumps(
+            [
+                {
+                    "race": _race_fields("Treasurer Race", ("Precinct 1",)),
+                    "candidates": [
+                        _candidate_fields("Valid Name"),
+                        _candidate_fields(""),
+                    ],
+                }
+            ]
+        ),
+    )
+    status, body = _post(E_NEW, fields)
+    assert status == 400
+    data = page_data(body)
+    assert "races.0.candidates.1.full_name" in data["errors"]
+    assert data["races"][0]["candidates"][0]["full_name"] == "Valid Name"
+    assert _dump() == before
+
+
+def test_election_edit_loads_the_complete_saved_setup() -> None:
+    election_id = _election("Spring Primary")
+    status, body = _get(f"{E_EDIT}?election_id={election_id}")
+    assert status == 200
+    data = page_data(body)
+    assert data["data"] == {
+        "title": "Spring Primary",
+        "polling_date": "2030-05-01",
+        "start_time": "02:00",
+        "end_date": "2030-05-01",
+        "end_time": "15:00",
+        "time_zone": "America/Chicago",
+        "precinct_ids": [str(_precinct("Precinct 1")), str(_precinct("Precinct 2"))],
+    }
+    saved = {row["race"]["race_title"]: row for row in data["saved_races"]}
+    assert set(saved) == {"Council Seat A", "Mayor of Iowa City"}
+    mayor = saved["Mayor of Iowa City"]
+    assert mayor["race"]["office_name"] == "Mayor"
+    assert mayor["race"]["term_length"] == "4"
+    assert mayor["race"]["precinct_ids"] == [str(_precinct("Precinct 1"))]
+    assert mayor["race"]["constituency_id"] == str(_constituency("District 1"))
+    assert mayor["candidates"] == [
+        {
+            "existing_candidate_id": str(_candidate("Alice Example")),
+            "race_id": str(_race("Mayor of Iowa City")),
+            "full_name": "Alice Example",
+            "party_affiliation": "Union Party",
+            "biography": "Long-time resident.",
+            "platform_summary": "Fix the roads.",
+        }
+    ]
+
+
+def test_election_edit_updates_saved_race_and_candidate_together() -> None:
+    election_id = _election("Spring Primary")
+    _, body = _get(f"{E_EDIT}?election_id={election_id}")
+    setup = next(
+        row
+        for row in page_data(body)["saved_races"]
+        if row["race"]["race_title"] == "Mayor of Iowa City"
+    )
+    setup["race"]["term_length"] = "6"
+    candidate = setup["candidates"][0]
+    before = _dump()
+    candidate["full_name"] = ""
+    status, body = _add_to_saved_election(str(election_id), [setup])
+    assert status == 400
+    assert "races.0.candidates.0.full_name" in page_data(body)["errors"]
+    assert _dump() == before
+
+    candidate["full_name"] = "Alice Updated"
+    candidate["biography"] = "Updated biography."
+    status, body = _add_to_saved_election(str(election_id), [setup])
+    _assert_result(status, body, "Spring Primary", "updated")
+    assert (
+        _stored(Race, "race_id", int(setup["existing_race_id"])).term_length_years == 6
+    )
+    saved = _stored(Candidate, "candidate_id", int(candidate["existing_candidate_id"]))
+    assert saved.name == "Alice Updated" and saved.biography == "Updated biography."
+
+
+def test_single_page_setup_rejects_races_from_other_elections() -> None:
+    before = _dump()
+    status, body = _add_to_saved_election(
+        str(_election("Fall General")),
+        [
+            {
+                "existing_race_id": str(_race("Mayor of Iowa City")),
+                "candidates": [_candidate_fields("Wrong Race")],
+            }
+        ],
+    )
+    assert status == 400
+    assert page_data(body)["errors"] == {
+        "races.0.save": "Select a race in this election"
+    }
+    assert _dump() == before
+
+
+@pytest.mark.parametrize("path", [R_NEW, C_NEW, R_EDIT, C_EDIT])
+def test_legacy_setup_routes_were_removed(path: str) -> None:
+    assert _get(path)[0] == 404
+    assert _post(path, {})[0] == 404
+
+
 @pytest.mark.parametrize("token", [ADMIN, POLL])
-def test_staff_see_each_tab_and_its_records(token: str) -> None:
-    expected = token == ADMIN
+def test_staff_see_the_elections_register(token: str) -> None:
     status, body = _get("/elections", token)
-    assert status == 200 and b'id="tab-heading">Elections<' in body
-    assert _td("Spring Primary") in body and _td("Fall General") in body
-    assert _td("Open Election") in body and _td("Scheduled") in body
-    assert (b'href="/elections/new"' in body) is expected
-    spring = _election("Spring Primary")
-    assert f'href="/elections?tab=races&amp;election_id={spring}"'.encode() in body
-    status, body = _get(f"/elections?tab=races&election_id={spring}", token)
-    assert status == 200 and _td("Mayor of Iowa City") in body
-    assert _td("Council Seat A") in body and _td("Open Mayor Race") not in body
-    assert (b'href="/elections/races/new"' in body) is expected
-    race = _race("Mayor of Iowa City")
-    assert f'href="/elections?tab=candidates&amp;race_id={race}"'.encode() in body
-    status, body = _get(f"/elections?tab=candidates&race_id={race}", token)
-    assert status == 200 and _td("Alice Example") in body
-    assert _td("Union Party") in body
-    assert (b'href="/elections/candidates/new"' in body) is expected
+    assert status == 200 and page_data(body)["tab"] == "elections"
+    assert _names(body, "elections") == {
+        "Spring Primary",
+        "Fall General",
+        "Open Election",
+    }
+    assert "Scheduled" in {
+        row["election_status"] for row in page_data(body)["elections"]
+    }
+    assert _get(E_NEW, token)[0] == (200 if token == ADMIN else 403)
 
 
-def test_lists_filter_and_reject_bad_filters() -> None:
-    _, body = _get("/elections?status=Scheduled")
-    assert _td("Spring Primary") in body and _td("Open Election") not in body
-    _, body = _get("/elections?date=2030-05-01")
-    assert _td("Spring Primary") in body and _td("Fall General") not in body
-    _, body = _get("/elections?q=spring")
-    assert _td("Spring Primary") in body and _td("Open Election") not in body
-    spring = _election("Spring Primary")
-    _, body = _get(f"/elections?tab=races&election_id={spring}")
-    assert _td("Council Seat A") in body and _td("Open Mayor Race") not in body
-    _, body = _get("/elections?tab=races&office=council")
-    assert _td("Council Seat A") in body and _td("Mayor of Iowa City") not in body
-    _, body = _get("/elections?tab=candidates")
-    assert b"Select a race" in body and _td("Alice Example") not in body
+def test_election_register_filters_and_rejects_legacy_tabs() -> None:
+    for filters, names in (
+        ("status=Scheduled", {"Spring Primary", "Fall General"}),
+        ("date=2030-05-01", {"Spring Primary"}),
+        ("q=spring", {"Spring Primary"}),
+    ):
+        status, body = _get("/elections?" + filters)
+        assert status == 200 and _names(body, "elections") == names
     for url in (
         "/elections?status=Bogus",
         "/elections?date=not-a-date",
-        "/elections?tab=races&election_id=abc",
-        "/elections?tab=candidates&race_id=0",
+        "/elections?tab=races",
+        "/elections?tab=candidates",
         "/elections?tab=ballots",
     ):
         assert _get(url)[0] == 400
@@ -313,15 +485,12 @@ def test_voters_visitors_and_poll_managers_cannot_change_anything() -> None:
         "/elections",
         E_NEW,
         f"{E_EDIT}?election_id={spring}",
-        R_NEW,
-        f"{R_EDIT}?race_id={_race('Mayor of Iowa City')}",
-        C_NEW,
-        f"{C_EDIT}?candidate_id={_candidate('Alice Example')}",
     )
     forms = {
         E_NEW: _election_fields("Blocked Election", ("Precinct 1",)),
-        R_NEW: _race_fields("Blocked Race", ("Precinct 1",)),
-        C_NEW: _candidate_fields("Blocked Candidate"),
+        E_EDIT: _election_fields(
+            "Blocked Edit", ("Precinct 1",), election_id=str(spring), races="[]"
+        ),
     }
     for token, expected in DENIED:
         for url in pages:
@@ -339,7 +508,7 @@ def test_voters_visitors_and_poll_managers_cannot_change_anything() -> None:
 def test_add_election_saves_title_times_and_precincts() -> None:
     fields = _election_fields("  Summer   Special ", ("Precinct 1", "Precinct 3"))
     status, body = _post(E_NEW, fields)
-    assert status == 201 and b"Election Summer Special was saved." in body
+    _assert_result(status, body, "Summer Special", "added")
     saved = _stored(Election, "election_id", _election("Summer Special"))
     assert saved.election_status == "Scheduled"
     assert saved.created_by == _user(f"{ADMIN}@example.com")
@@ -349,11 +518,11 @@ def test_add_election_saves_title_times_and_precincts() -> None:
         (_precinct("Precinct 1"), _precinct("Precinct 3"))
     )
     _, body = _get("/elections")
-    assert _td("Summer Special") in body
-    assert f'datetime="{FUTURE}T07:00:00Z"'.encode() in body
-    assert f'datetime="{FUTURE}T20:00:00Z"'.encode() in body
-    assert f"{FUTURE} 07:00 UTC</time>".encode() in body
-    assert f"{FUTURE} 20:00 UTC</time>".encode() in body
+    row = next(
+        row for row in page_data(body)["elections"] if row["name"] == "Summer Special"
+    )
+    assert row["start_date"] == f"{FUTURE}T07:00:00+00:00"
+    assert row["end_date"] == f"{FUTURE}T20:00:00+00:00"
 
 
 @pytest.mark.parametrize(
@@ -378,7 +547,7 @@ def test_invalid_election_input_is_highlighted_and_nothing_is_saved(
     fields = {**_election_fields("Valid Election", ("Precinct 1",)), **change}
     status, body = _post(E_NEW, fields)
     assert status == 400 and message in body
-    assert b'aria-invalid="true"' in body and b"highlighted fields" in body
+    assert message.decode() in page_data(body)["errors"][next(iter(change))]
     assert _dump() == before
 
 
@@ -405,7 +574,7 @@ def test_edit_election_updates_precincts_and_reports_no_change() -> None:
         election_id=str(spring),
     )
     status, body = _post(E_EDIT, fields)
-    assert status == 200 and b"Election Spring Runoff was updated." in body
+    _assert_result(status, body, "Spring Runoff", "updated")
     saved = _stored(Election, "election_id", spring)
     assert saved.name == "Spring Runoff"
     assert saved.end_date == datetime.fromisoformat(f"{FUTURE} 21:00:00")
@@ -413,10 +582,10 @@ def test_edit_election_updates_precincts_and_reports_no_change() -> None:
         (_precinct("Precinct 2"), _precinct("Precinct 3"))
     )
     status, body = _post(E_EDIT, fields)
-    assert status == 200 and b"Election Spring Runoff was not changed." in body
+    _assert_result(status, body, "Spring Runoff", "unchanged")
     assert len(_events()) == 1
     _, form = _get(f"{E_EDIT}?election_id={spring}")
-    assert b'value="Spring Runoff"' in form and b"Remove" in form
+    assert page_data(form)["data"]["title"] == "Spring Runoff"
 
 
 def test_an_opened_election_can_no_longer_be_edited() -> None:
@@ -432,13 +601,13 @@ def test_an_opened_election_can_no_longer_be_edited() -> None:
 
 
 def test_add_race_saves_only_precincts_inside_its_election() -> None:
-    status, body = _post(R_NEW, _race_fields("Treasurer Race", ("Precinct 3",)))
+    status, body = _add_race(_race_fields("Treasurer Race", ("Precinct 3",)))
     assert status == 400
     assert b"Pick precincts that take part in this election" in body
-    status, body = _post(
-        R_NEW, _race_fields("Treasurer Race", ("Precinct 1", "Precinct 2"))
+    status, body = _add_race(
+        _race_fields("Treasurer Race", ("Precinct 1", "Precinct 2"))
     )
-    assert status == 201 and b"Race Treasurer Race was saved." in body
+    assert status == 200 and page_data(body)["outcome"] == "updated"
     race = _stored(Race, "race_id", _race("Treasurer Race"))
     assert race.election_id == _election("Spring Primary")
     assert race.constituency_id == _constituency("District 1")
@@ -446,27 +615,32 @@ def test_add_race_saves_only_precincts_inside_its_election() -> None:
     assert _race_precincts(race.race_id) == sorted(
         (_precinct("Precinct 1"), _precinct("Precinct 2"))
     )
-    _, body = _get("/elections?tab=races")
-    assert _td("Treasurer Race") in body and _td("Yes") in body
+    _, body = _get(f"{E_EDIT}?election_id={race.election_id}")
+    assert "Treasurer Race" in {
+        item["race"]["race_title"] for item in page_data(body)["saved_races"]
+    }
 
 
 def test_duplicate_race_titles_are_rejected_within_one_election() -> None:
     duplicate = b"A race with this title already exists in this election"
-    status, body = _post(R_NEW, _race_fields("Mayor of Iowa City", ("Precinct 1",)))
+    status, body = _add_race(_race_fields("Mayor of Iowa City", ("Precinct 1",)))
     assert status == 409 and duplicate in body
     fields = _race_fields(
         "mayor of iowa city".title(),
         ("Precinct 1", "Precinct 2"),
         race_id=str(_race("Council Seat A")),
     )
-    status, body = _post(R_EDIT, fields)
+    status, body = _add_to_saved_election(
+        str(_election("Spring Primary")),
+        [{"existing_race_id": fields["race_id"], "race": fields}],
+    )
     assert status == 409 and duplicate in body
     fields = _race_fields(
         "Mayor of Iowa City",
         ("Precinct 3",),
         election_id=str(_election("Fall General")),
     )
-    assert _post(R_NEW, fields)[0] == 201
+    assert _add_race(fields)[0] == 200
 
 
 def test_a_race_is_updated_in_place_and_cannot_be_moved() -> None:
@@ -479,72 +653,113 @@ def test_a_race_is_updated_in_place_and_cannot_be_moved() -> None:
         term_length="3",
         race_id=str(council),
     )
-    status, body = _post(R_EDIT, fields)
-    assert status == 200 and b"Race Council Seat A was updated." in body
+    status, body = _add_to_saved_election(
+        str(_election("Spring Primary")),
+        [{"existing_race_id": fields["race_id"], "race": fields}],
+    )
+    _assert_result(status, body, "Spring Primary", "updated")
     assert _stored(Race, "race_id", council).term_length_years == 3
     assert _race_precincts(council) == [_precinct("Precinct 1")]
-    status, body = _post(
-        R_EDIT, {**fields, "election_id": str(_election("Fall General"))}
+    status, body = _add_to_saved_election(
+        str(_election("Spring Primary")),
+        [
+            {
+                "existing_race_id": fields["race_id"],
+                "race": {**fields, "election_id": str(_election("Fall General"))},
+            }
+        ],
     )
     assert status == 400 and b"A race cannot be moved to another election" in body
-    status, body = _post(
-        R_EDIT, {**fields, "constituency_id": str(_constituency("District 1"))}
+    status, body = _add_to_saved_election(
+        str(_election("Spring Primary")),
+        [
+            {
+                "existing_race_id": fields["race_id"],
+                "race": {**fields, "constituency_id": str(_constituency("District 1"))},
+            }
+        ],
     )
     assert status == 400 and b"A race cannot be moved to another constituency" in body
-    assert _post(R_EDIT, {**fields, "race_id": "999999"})[0] == 404
+    assert (
+        _add_to_saved_election(
+            str(_election("Spring Primary")),
+            [{"existing_race_id": "999999", "race": {**fields, "race_id": "999999"}}],
+        )[0]
+        == 400
+    )
 
 
 def test_candidates_fill_a_race_and_clear_its_unopposed_flag() -> None:
     mayor = _race("Mayor of Iowa City")
     assert _stored(Race, "race_id", mayor).unopposed
     fields = _candidate_fields("Bob Sample", race_id=str(mayor))
-    status, body = _post(C_NEW, fields)
-    assert status == 201 and b"Candidate Bob Sample was saved." in body
+    status, body = _add_candidate(fields)
+    assert status == 200 and page_data(body)["outcome"] == "updated"
     assert not _stored(Race, "race_id", mayor).unopposed
-    _, body = _get(f"/elections?tab=candidates&race_id={mayor}")
-    assert _td("Alice Example") in body and _td("Bob Sample") in body
-    _, body = _get("/elections?tab=races")
-    assert _td("No") in body
-    status, body = _post(C_NEW, _candidate_fields("Alice Example", race_id=str(mayor)))
+    _, body = _get(f"{E_EDIT}?election_id={_election('Spring Primary')}")
+    profiles = next(
+        item["candidates"]
+        for item in page_data(body)["saved_races"]
+        if item["existing_race_id"] == str(mayor)
+    )
+    assert {profile["full_name"] for profile in profiles} == {
+        "Alice Example",
+        "Bob Sample",
+    }
+    status, body = _add_candidate(
+        _candidate_fields("Alice Example", race_id=str(mayor))
+    )
     assert status == 409
     assert b"A candidate with this name already exists in this race" in body
     before = _dump()
-    status, body = _post(
-        C_NEW, _candidate_fields("Late Entry", race_id=str(_race("Open Mayor Race")))
+    status, body = _add_candidate(
+        _candidate_fields("Late Entry", race_id=str(_race("Open Mayor Race")))
     )
-    assert status == 400
-    assert b"This election has opened and can no longer be changed" in body
+    assert status == 409
+    assert b"This election has opened and can no longer be edited" in body
     assert _dump() == before
 
 
 def test_candidate_edits_update_the_profile_and_cannot_move_them() -> None:
     alice = _candidate("Alice Example")
+    mayor = str(_race("Mayor of Iowa City"))
+    election_id = str(_election("Spring Primary"))
     fields = _candidate_fields(
         "Alice Example",
         party_affiliation="",
         biography="Updated biography.",
         platform_summary="Updated platform.",
-        candidate_id=str(alice),
-        race_id=str(_race("Mayor of Iowa City")),
+        existing_candidate_id=str(alice),
+        race_id=mayor,
     )
-    status, body = _post(C_EDIT, fields)
-    assert status == 200 and b"Candidate Alice Example was updated." in body
+
+    def submit(candidate: dict):
+        return _add_to_saved_election(
+            election_id, [{"existing_race_id": mayor, "candidates": [candidate]}]
+        )
+
+    status, body = submit(fields)
+    _assert_result(status, body, "Spring Primary", "updated")
     saved = _stored(Candidate, "candidate_id", alice)
     assert saved.biography == "Updated biography."
     assert not saved.party_affiliation
-    status, body = _post(C_EDIT, fields)
-    assert status == 200 and b"Candidate Alice Example was not changed." in body
-    status, body = _post(C_EDIT, {**fields, "race_id": str(_race("Council Seat A"))})
+    status, body = submit(fields)
+    _assert_result(status, body, "Spring Primary", "unchanged")
+    status, body = submit({**fields, "race_id": str(_race("Council Seat A"))})
     assert status == 400 and b"A candidate cannot be moved to another race" in body
-    assert _post(C_EDIT, {**fields, "candidate_id": "999999"})[0] == 404
+    assert submit({**fields, "existing_candidate_id": "999999"})[0] == 400
 
 
 def test_forged_or_missing_form_tokens_are_refused() -> None:
     before = _dump()
     forms = {
         E_NEW: _election_fields("Token Election", ("Precinct 1",)),
-        R_NEW: _race_fields("Token Race", ("Precinct 1",)),
-        C_NEW: _candidate_fields("Token Candidate"),
+        E_EDIT: _election_fields(
+            "Token Edit",
+            ("Precinct 1",),
+            election_id=str(_election("Spring Primary")),
+            races="[]",
+        ),
     }
     for path, fields in forms.items():
         other = next(p for p in forms if p != path)
@@ -570,8 +785,8 @@ def test_audit_log_records_every_change_and_only_changes() -> None:
     )
     assert _post(E_EDIT, fields)[0] == 200
     assert _post(E_EDIT, fields)[0] == 200
-    assert _post(R_NEW, _race_fields("Audited Race", ("Precinct 1",)))[0] == 201
-    assert _post(C_NEW, _candidate_fields("Audited Candidate"))[0] == 201
+    assert _add_race(_race_fields("Audited Race", ("Precinct 1",)))[0] == 200
+    assert _add_candidate(_candidate_fields("Audited Candidate"))[0] == 200
     events = _events()
     assert [event.action for event in events] == [
         "election_created",
@@ -596,34 +811,28 @@ def _delete(kind: str, record_id: int) -> dict:
     return {"kind": kind, "record_id": str(record_id)}
 
 
-def test_edit_forms_link_to_their_delete_pages() -> None:
-    pages = {
-        f"{E_EDIT}?election_id={_election('Spring Primary')}": (
-            "elections",
-            "election",
-        ),
-        f"{R_EDIT}?race_id={_race('Council Seat A')}": ("races", "race"),
-        f"{C_EDIT}?candidate_id={_candidate('Alice Example')}": (
-            "candidates",
-            "candidate",
-        ),
-    }
-    for url, (kind, noun) in pages.items():
-        _, body = _get(url)
-        record = url.rsplit("=", 1)[1]
-        assert f"/elections/delete?kind={kind}&amp;record_id={record}".encode() in body
-        assert f"Delete {noun}</a>".encode() in body
+def test_unified_edit_supports_delete_and_release_on_saved_rows() -> None:
+    election_id = _election("Spring Primary")
+    _, body = _get(f"{E_EDIT}?election_id={election_id}")
+    assert page_data(body)["election_id"] == election_id
+    for action in (
+        b"data-delete",
+        b"data-delete-race",
+        b"data-delete-candidate",
+        b"data-release-race",
+    ):
+        assert action in body
     _, body = _get(E_NEW)
-    assert b"delete-link" not in body
+    assert page_data(body)["election_id"] is None
 
 
 def test_deleting_an_election_removes_its_races_and_candidates() -> None:
     spring = _election("Spring Primary")
     status, body = _get(f"/elections/delete?kind=elections&record_id={spring}")
-    assert status == 200 and b"Are you sure you want to delete election" in body
-    assert b"Delete</button>" in body
+    assert status == 200 and page_data(body)["name"] == "Spring Primary"
+    assert not page_data(body)["blocked"]
     status, body = _post(DELETE, _delete("elections", spring))
-    assert status == 200 and b"Election Spring Primary was deleted." in body
+    _assert_result(status, body, "Spring Primary", "deleted")
     assert (
         DBService.execute(select(Election).where(Election.election_id == spring)).all()
         == []
@@ -632,7 +841,7 @@ def test_deleting_an_election_removes_its_races_and_candidates() -> None:
     assert DBService.execute(select(Race).where(Race.election_id == spring)).all() == []
     assert DBService.execute(select(Candidate)).all() == []
     _, body = _get("/elections")
-    assert _td("Spring Primary") not in body and _td("Fall General") in body
+    assert _names(body, "elections") == {"Fall General", "Open Election"}
     event = _events()[-1]
     assert event.action == "election_deleted" and event.row_id == spring
     assert event.table_name == "election"
@@ -644,7 +853,7 @@ def test_deleting_an_election_removes_its_races_and_candidates() -> None:
 def test_deleting_a_race_removes_its_candidates_and_precinct_links() -> None:
     mayor = _race("Mayor of Iowa City")
     status, body = _post(DELETE, _delete("races", mayor))
-    assert status == 200 and b"Race Mayor of Iowa City was deleted." in body
+    _assert_result(status, body, "Mayor of Iowa City", "deleted")
     assert DBService.execute(select(Race).where(Race.race_id == mayor)).all() == []
     assert DBService.execute(select(Candidate)).all() == []
     assert (
@@ -661,11 +870,11 @@ def test_deleting_a_race_removes_its_candidates_and_precinct_links() -> None:
 
 def test_deleting_a_candidate_makes_a_lone_candidate_race_unopposed_again() -> None:
     mayor = _race("Mayor of Iowa City")
-    assert _post(C_NEW, _candidate_fields("Bob Sample", race_id=str(mayor)))[0] == 201
+    assert _add_candidate(_candidate_fields("Bob Sample", race_id=str(mayor)))[0] == 200
     assert not _stored(Race, "race_id", mayor).unopposed
     bob = _candidate("Bob Sample")
     status, body = _post(DELETE, _delete("candidates", bob))
-    assert status == 200 and b"Candidate Bob Sample was deleted." in body
+    _assert_result(status, body, "Bob Sample", "deleted")
     assert _stored(Race, "race_id", mayor).unopposed
     assert _candidate("Alice Example")
     event = _events()[-1]
@@ -695,7 +904,7 @@ def test_an_election_with_a_retained_ballot_cannot_be_deleted() -> None:
     with DBService.transaction() as session:
         session.add(Ballot(election_id=spring, precinct_id=1))
     status, body = _get(f"/elections/delete?kind=elections&record_id={spring}")
-    assert b"has retained ballots and can&#x27;t be deleted" in body
+    assert status == 200 and "has retained ballots" in page_data(body)["blocked"]
     before = _dump()
     status, body = _post(DELETE, _delete("elections", spring))
     assert status == 409 and b"has retained ballots" in body

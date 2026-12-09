@@ -11,7 +11,7 @@ from models.dbservice import DBService
 from models.elections.ballot import Ballot
 from models.elections.candidate import Candidate
 from models.precincts import ZipCoverage, parse_zip_range, snapshot_started
-from support.s3 import UNDERWAY, World, add_election, get, post, world
+from support.s3 import FUTURE, PAST, UNDERWAY, World, add_election, get, post, world
 
 __all__ = ["world"]
 
@@ -105,6 +105,38 @@ def test_voter_sees_every_race_and_candidate_on_their_ballot(ballot: World) -> N
     assert data["abstain"] == "abstain"
     status, body = get("/vote/ballot?election_id=1", ballot.neighbor)
     assert "Mayor" in body and "Council" not in body
+
+
+def test_voter_overview_lists_elections_independently_of_ballots(ballot: World) -> None:
+    from support.http import page_data
+
+    add_election(2, "South Ward Election", UNDERWAY, [2])
+    add_election(3, "Future Election", FUTURE, [1])
+    add_election(4, "Past Election", PAST, [1])
+
+    status, body = get("/home", ballot.voter)
+    assert status == HTTPStatus.OK
+    assert "Elections in progress" in body and "Upcoming elections" in body
+
+    status, body = get("/vote?overview=1", ballot.voter)
+    assert status == HTTPStatus.OK
+    data = page_data(body)
+    assert [item["name"] for item in data["schedule"]["in_progress"]] == [
+        "City Election",
+        "South Ward Election",
+    ]
+    assert [item["name"] for item in data["schedule"]["upcoming"]] == [
+        "Future Election"
+    ]
+    assert [
+        (item["name"], item["state"])
+        for item in data["elections"]
+        if item["state"] != "Closed"
+    ] == [("City Election", "Open")]
+
+    status, body = get("/vote", ballot.voter)
+    assert status == HTTPStatus.OK
+    assert "schedule" not in page_data(body)
 
 
 def test_review_then_cast_counts_selections_and_marks_voter(ballot: World) -> None:
@@ -268,7 +300,7 @@ def test_voters_outside_the_eligibility_snapshot_cannot_vote(ballot: World) -> N
         )
     status, body = get("/vote/ballot?election_id=1", ballot.neighbor)
     assert status == HTTPStatus.NOT_FOUND and "not eligible" in body
-    assert "not eligible for any election" in get("/vote", ballot.neighbor)[1]
+    assert "No elections at this time" in get("/vote", ballot.neighbor)[1]
 
 
 @pytest.mark.parametrize("who", ["admin", "manager"])

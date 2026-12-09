@@ -107,6 +107,21 @@ def _ui_content(
     }
 
 
+def voter_election_schedule() -> dict[str, list[Election]]:
+    now = guards.database_utc_now()
+    elections = DBService.execute(
+        select(Election)
+        .where(col(Election.end_date) > now)
+        .order_by(col(Election.start_date), col(Election.election_id))
+    ).all()
+    return {
+        "in_progress": [
+            election for election in elections if election.start_date <= now
+        ],
+        "upcoming": [election for election in elections if election.start_date > now],
+    }
+
+
 def voter_elections(user_id: int) -> list[VoterElection]:
     snapshot_started()
     rows = DBService.execute(
