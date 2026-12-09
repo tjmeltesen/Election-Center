@@ -111,7 +111,7 @@ def election_dashboard(
     try:
         if picked_tab == "elections":
             view.elections = electionService.list_elections(
-                status_filter, date_filter, title_filter
+                status_filter, date_filter, title_filter, central_date=True
             )
             view.election_precincts = {
                 election.election_id: len(

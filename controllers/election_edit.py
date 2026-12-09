@@ -22,6 +22,7 @@ from services.security import session
 from services.security.electionValidation import valid_record_id
 from services.security.hashing import generate_csrf_token, validate_csrf_token
 from services.security.rbac import check_permission
+from services.timezones import CENTRAL_TIME_ZONE, utc_to_central
 
 # make a logger named after this file
 logger = get_logger(__name__)
@@ -209,6 +210,10 @@ def election_submission(
         start_time=_text(submission, "start_time"),
         end_time=_text(submission, "end_time"),
         precinct_ids=_picked_ids(submission),
+        end_date=_text(submission, "end_date"),
+        time_zone=(
+            _text(submission, "time_zone") if "time_zone" in submission else "UTC"
+        ),
     )
     form_token = generate_csrf_token(session_token, ELECTION_FORM_PATH)
     try:
@@ -252,12 +257,16 @@ def _election_as_input(election_id: int) -> ElectionInput | None:
     if election is None:
         return None
     precincts = electionService.election_precinct_ids(election_id)
+    starts = utc_to_central(election.start_date)
+    ends = utc_to_central(election.end_date)
     return ElectionInput(
         title=election.name,
-        polling_date=f"{election.start_date:%Y-%m-%d}",
-        start_time=f"{election.start_date:%H:%M}",
-        end_time=f"{election.end_date:%H:%M}",
+        polling_date=f"{starts:%Y-%m-%d}",
+        start_time=f"{starts:%H:%M}",
+        end_time=f"{ends:%H:%M}",
         precinct_ids=tuple(str(number) for number in precincts),
+        end_date=f"{ends:%Y-%m-%d}",
+        time_zone=CENTRAL_TIME_ZONE,
     )
 
 
@@ -312,6 +321,10 @@ def election_edit_submission(
         start_time=_text(submission, "start_time"),
         end_time=_text(submission, "end_time"),
         precinct_ids=_picked_ids(submission),
+        end_date=_text(submission, "end_date"),
+        time_zone=(
+            _text(submission, "time_zone") if "time_zone" in submission else "UTC"
+        ),
     )
     form_token = generate_csrf_token(session_token, ELECTION_EDIT_PATH)
     try:

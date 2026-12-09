@@ -37,6 +37,7 @@ from services.security.electionValidation import (
     parsed_time,
 )
 from services.security.submissionValidation import parsed_date
+from services.timezones import CENTRAL_TIME_ZONE, central_to_utc, utc_to_central
 
 DUPLICATE_ELECTION = "An election with this title already exists"
 DUPLICATE_RACE = "A race with this title already exists in this election"
@@ -59,14 +60,19 @@ def _resolve_manager(session_token: str | None) -> int:
     )
 
 
-# election form -> same-day polling window
+# Election form values become UTC before reaching the models.
 def _polling_window(clean: ElectionInput) -> tuple[datetime, datetime]:
     polling_day = parsed_date(clean.polling_date)
+    closing_day = parsed_date(clean.end_date) if clean.end_date else polling_day
     starts = parsed_time(clean.start_time)
     ends = parsed_time(clean.end_time)
-    if polling_day is None or starts is None or ends is None:
+    if polling_day is None or closing_day is None or starts is None or ends is None:
         raise ValueError("A checked election input is required")
-    return datetime.combine(polling_day, starts), datetime.combine(polling_day, ends)
+    start = datetime.combine(polling_day, starts)
+    end = datetime.combine(closing_day, ends)
+    if clean.time_zone == CENTRAL_TIME_ZONE:
+        return central_to_utc(start), central_to_utc(end)
+    return start, end
 
 
 # precinct ids as sorted unique numbers
@@ -109,8 +115,10 @@ def list_elections(
     status: str | None = None,
     polling_date: date | None = None,
     title: str | None = None,
+    *,
+    central_date: bool = False,
 ) -> list[Election]:
-    return Election.get_filtered(status, polling_date, title)
+    return Election.get_filtered(status, polling_date, title, central_date=central_date)
 
 
 # one election, None if it's gone
@@ -275,7 +283,10 @@ def _lock_editable_election(
 # editable elections for the race dropdown
 def election_choices() -> list[tuple[int, str]]:
     return [
-        (election.election_id, f"{election.name} ({election.start_date:%Y-%m-%d})")
+        (
+            election.election_id,
+            f"{election.name} ({utc_to_central(election.start_date):%Y-%m-%d})",
+        )
         for election in Election.get_filtered()
         if election.election_status in ELECTION_EDITABLE_STATUSES
     ]

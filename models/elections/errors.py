@@ -15,6 +15,8 @@ class ElectionInput:
     start_time: str = ""
     end_time: str = ""
     precinct_ids: tuple[str, ...] = ()
+    end_date: str = ""
+    time_zone: str = "UTC"
 
 
 @dataclass

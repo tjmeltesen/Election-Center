@@ -117,19 +117,22 @@
             <input name="csrf_token" type="hidden" /><input
               name="election_id"
               type="hidden"
-            />
+            /><input name="time_zone" type="hidden" />
             <div class="form-grid">
               <label class="field"
                 ><span>Election title</span
                 ><input name="title" type="text" required /></label
               ><label class="field"
-                ><span>Polling date (UTC)</span
+                ><span>Polling date (CST)</span
                 ><input name="polling_date" type="date" required /></label
               ><label class="field"
-                ><span>Polls open (UTC)</span
+                ><span>Polls open (CST)</span
                 ><input name="start_time" type="time" required /></label
               ><label class="field"
-                ><span>Polls close (UTC)</span
+                ><span>Closing date (CST, optional)</span
+                ><input name="end_date" type="date" /></label
+              ><label class="field"
+                ><span>Polls close (CST)</span
                 ><input name="end_time" type="time" required
               /></label>
             </div>

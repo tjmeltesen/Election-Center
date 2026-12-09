@@ -16,6 +16,7 @@ from models.elections.guards import BallotAccessError, BallotConflictError
 from models.geographic.precinct import Precinct
 from services.security import session
 from services.security.hashing import generate_csrf_token, validate_csrf_token
+from services.timezones import CENTRAL_TIME_ZONE, central_to_utc
 
 BALLOT_ROLES = {"Administrator", "Poll Manager"}
 
@@ -211,6 +212,7 @@ def ballot_list_data(
                     {
                         **_pair(election, precinct, location=True),
                         "election_date": election.start_date.date().isoformat(),
+                        "start": election.start_date.isoformat(sep=" "),
                         "created": ballot is not None,
                         **_activation_fields(ballot),
                     }
@@ -333,6 +335,9 @@ def ballot_activate(*, session_token: str | None = None, **fields: object) -> Re
         action = str(fields.pop("action", "activate")).strip().lower()
         start = fields.pop("local_start", None) or fields.pop("activation_start", None)
         end = fields.pop("local_end", None) or fields.pop("activation_end", None)
+        time_zone = fields.pop("time_zone", "UTC")
+        if time_zone not in ("UTC", CENTRAL_TIME_ZONE):
+            raise ValueError("Select a supported time zone")
         if fields:
             raise ValueError("Unexpected ballot fields.")
         with DBService.transaction():
@@ -361,12 +366,12 @@ def ballot_activate(*, session_token: str | None = None, **fields: object) -> Re
                     or window.activation_start >= window.activation_end
                 ):
                     raise ValueError("Enter a valid activation start and end time")
-                if (
-                    window.activation_start < election.start_date
-                    or window.activation_end > election.end_date
-                ):
+                starts, ends = window.activation_start, window.activation_end
+                if time_zone == CENTRAL_TIME_ZONE:
+                    starts, ends = central_to_utc(starts), central_to_utc(ends)
+                if starts < election.start_date or ends > election.end_date:
                     raise ValueError("Activation must stay inside the election window")
-                ballot.activate(window.activation_start, window.activation_end)
+                ballot.activate(starts, ends)
             else:
                 raise ValueError("Choose activate or deactivate")
         return ballot_json(

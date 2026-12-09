@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 import threading
 from typing import ClassVar, Self
 
@@ -12,6 +12,7 @@ from sqlmodel import Field, SQLModel, col, delete, func, select, update
 
 from models.dbservice import DBService
 from services.security.submissionValidation import field_errors
+from services.timezones import central_to_utc
 
 
 def like_contains(text: str) -> str:
@@ -173,13 +174,24 @@ class Election(SQLModel, table=True):
         status: str | None = None,
         polling_date: date | None = None,
         title: str | None = None,
+        *,
+        central_date: bool = False,
     ) -> list[Self]:
         """Elections matching the optional filters, newest first (title is a contains match)."""
         query = select(cls).order_by(col(cls.start_date).desc(), col(cls.name))
         if status is not None:
             query = query.where(col(cls.election_status) == status)
         if polling_date is not None:
-            query = query.where(func.date(cls.start_date) == polling_date)
+            if central_date:
+                midnight = datetime.combine(polling_date, datetime.min.time())
+                query = query.where(col(cls.start_date) >= central_to_utc(midnight))
+                if polling_date < date.max:
+                    query = query.where(
+                        col(cls.start_date)
+                        < central_to_utc(midnight + timedelta(days=1))
+                    )
+            else:
+                query = query.where(func.date(cls.start_date) == polling_date)
         if title is not None:
             query = query.where(col(cls.name).like(like_contains(title), escape="\\"))
         return list(DBService.execute(query).all())

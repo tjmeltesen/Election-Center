@@ -24,14 +24,36 @@ const url = (path, values = {}) =>
       ([, v]) => v !== undefined && v !== null && v !== "",
     ),
   );
+const centralTimeZone = "America/Chicago";
+const utcDate = (value) =>
+  new Date(
+    /(?:Z|[+-]\d\d:?\d\d)$/.test(value)
+      ? value
+      : value.replace(" ", "T") + "Z",
+  );
 const dateTime = (value) =>
   value
-    ? new Date(
-        /(?:Z|[+-]\d\d:?\d\d)$/.test(value)
-          ? value
-          : value.replace(" ", "T") + "Z",
-      ).toLocaleString()
+    ? utcDate(value).toLocaleString("en-US", {
+        timeZone: centralTimeZone,
+        timeZoneName: "short",
+      })
     : "Not set";
+function centralDateTimeInput(value) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: centralTimeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(utcDate(value))
+      .map(({ type, value }) => [type, value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
 function text(selector, value, root = document) {
   const node = $(selector, root);
   if (node) node.textContent = value ?? "";

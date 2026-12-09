@@ -15,6 +15,7 @@ from models.elections import (
 
 
 from controllers.base.presentation import view_response
+from services.timezones import CENTRAL_TIME_ZONE
 
 ELECTION_TABS: dict[str, str] = {
     "elections": "Elections",
@@ -61,7 +62,9 @@ class ElectionDashboardView:
 class ElectionFormView:
     role: str
     csrf_token: str
-    data: ElectionInput = field(default_factory=ElectionInput)
+    data: ElectionInput = field(
+        default_factory=lambda: ElectionInput(time_zone=CENTRAL_TIME_ZONE)
+    )
     errors: dict[str, str] = field(default_factory=dict)
     election_id: int | None = None
     precinct_choices: list[tuple[int, str]] = field(default_factory=list)
