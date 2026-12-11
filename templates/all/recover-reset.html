@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+
+{% block title %}{{ page_title|default:"Choose a password" }}{% endblock %}
+
+{% block content %}
+<section class="auth-card">
+  <h1>{{ heading|default:"Reset your password" }}</h1>
+  <p>{{ subheading|default:"Choose a new password for your account." }}</p>
+  <form action="{{ form_action|default:'/new-password' }}" method="post">
+    {% csrf_token %}
+    <div class="form-grid">
+      <label class="field">
+        <span>New password</span>
+        <input name="new_password" type="password" required minlength="7" autocomplete="new-password" {% if errors.password %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Confirm password</span>
+        <input name="confirmed_password" type="password" required minlength="7" autocomplete="new-password" {% if errors.password %}aria-invalid="true"{% endif %} />
+      </label>
+    </div>
+    <div class="actions">
+      <button class="button primary" type="submit">Save password</button>
+      <a class="button secondary" href="/login_form.html">Cancel</a>
+    </div>
+  </form>
+  <div class="auth-links">
+    <a class="button quiet" href="/login_form.html">Back to sign in</a>
+  </div>
+</section>
+{% endblock %}

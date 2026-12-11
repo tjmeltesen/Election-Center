@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+
+{% block title %}Overview{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <h1>Administrator overview</h1>
+</header>
+<div class="dashboard-grid">
+  <section class="panel">
+    <header class="panel-head">
+      <div>
+        <h2>Action items</h2>
+      </div>
+    </header>
+    <div class="tasks">
+      <a class="task" href="/users?status=Pending">
+        <span class="tile gold">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="3" width="16" height="18" rx="2" />
+            <path d="M8 8h8m-8 4h8m-8 4h5" />
+          </svg>
+        </span>
+        <span>
+          <strong>Review profile requests</strong>
+          <small>
+            {{ pending_count }} pending voter application{{ pending_count|pluralize }}.
+            Verify identification and decide pending requests.
+          </small>
+        </span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      </a>
+      <a class="task" href="/elections">
+        <span class="tile">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 10 3 14v7h18v-7l-2-4M3 14h18M8 17h8" />
+            <path d="m8 7 3 3 5-6" />
+          </svg>
+        </span>
+        <span>
+          <strong>Prepare upcoming elections</strong>
+          <small>Finish race and candidate setup and prepare precinct ballots.</small>
+        </span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      </a>
+      <a class="task" href="/geography?level=precinct">
+        <span class="tile mint">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" />
+            <circle cx="12" cy="10" r="2.5" />
+          </svg>
+        </span>
+        <span>
+          <strong>Assign poll managers</strong>
+          <small>Fill open polling station assignments.</small>
+        </span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      </a>
+      <a class="task" href="/elections/new">
+        <span class="tile">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </span>
+        <span>
+          <strong>Create an election</strong>
+          <small>Set the polling window and select participating precincts.</small>
+        </span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      </a>
+      <a class="task" href="/results/declare">
+        <span class="tile">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 20h16M7 16V9m5 7V5m5 11v-4" />
+          </svg>
+        </span>
+        <span>
+          <strong>Declare precinct results</strong>
+          <small>Declare precincts that have no Poll Manager after polls close.</small>
+        </span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      </a>
+    </div>
+  </section>
+
+  <section class="panel">
+    <header class="panel-head">
+      <div>
+        <h2>Pending profile requests</h2>
+      </div>
+      <span class="pill {% if pending_count %}amber{% else %}green{% endif %}"><i></i>{{ pending_count }} pending</span>
+    </header>
+    {% if pending_requests %}
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Pending voter applications">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Applicant</th>
+            <th scope="col">Submitted</th>
+            <th scope="col">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for req in pending_requests %}
+          <tr>
+            <td>{{ req.applicant.name }}</td>
+            <td>{{ req.submitted_at|date:"Y-m-d H:i" }} UTC</td>
+            <td><a class="button quiet" href="/requests/review?request_id={{ req.request_id }}">Review</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="hint">No pending profile requests.</p>
+    {% endif %}
+    <div class="actions">
+      <a class="button secondary" href="/users?status=Pending">View all pending</a>
+      <a class="button secondary" href="/users/create">Create account</a>
+    </div>
+  </section>
+</div>
+{% endblock %}

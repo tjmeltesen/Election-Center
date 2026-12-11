@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block title %}Vote recorded{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <div class="back">
+    <a class="back-link" href="/vote">← My ballot</a>
+  </div>
+  <div class="heading-line">
+    <div>
+      <h1>Vote recorded</h1>
+      <p>Your participation has been recorded for this election.</p>
+    </div>
+  </div>
+</header>
+
+<ol class="steps" aria-label="Ballot progress">
+  <li><span>1</span>Mark ballot</li>
+  <li><span>2</span>Review choices</li>
+  <li aria-current="step"><span>3</span>Vote recorded</li>
+</ol>
+
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>Ballot receipt</h2>
+    </div>
+    <button class="button secondary" type="button" onclick="window.print()">Print receipt</button>
+  </header>
+  <p>
+    Your ballot has been cast and your vote was recorded. To preserve ballot secrecy,
+    individual selections are never stored with your account or displayed on this receipt.
+  </p>
+  <div class="actions">
+    <a class="button primary" href="/vote">Return to My ballot</a>
+  </div>
+</section>
+{% endblock %}

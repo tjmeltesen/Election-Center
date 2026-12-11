@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block title %}Code confirmation{% endblock %}
+
+{% block content %}
+<section class="auth-card">
+  <h1>Code confirmation</h1>
+  <p>Enter the six-digit reset code for your account.</p>
+  <form action="/code-confirmation" method="post">
+    {% csrf_token %}
+    <label class="field">
+      <span>Confirmation code</span>
+      <input name="code" type="text" required inputmode="numeric" autocomplete="one-time-code" {% if errors.code %}aria-invalid="true"{% endif %} />
+    </label>
+    <div class="actions">
+      <button class="button primary" type="submit">Confirm code</button>
+      <a class="button secondary" href="/recovery.html">Cancel</a>
+    </div>
+  </form>
+  <div class="auth-links">
+    <a class="button quiet" href="/recovery.html">Send again</a>
+    <a class="button quiet" href="/login_form.html">Back to sign in</a>
+  </div>
+</section>
+{% endblock %}

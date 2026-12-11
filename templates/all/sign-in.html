@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block title %}Log in{% endblock %}
+
+{% block content %}
+<section class="auth-card">
+  <h1>Log in to Elections Center</h1>
+  <form action="/login" method="post">
+    {% csrf_token %}
+    <label class="field">
+      <span>Email</span>
+      <input
+        name="email"
+        type="text"
+        value="{{ email|default:'' }}"
+        required
+        inputmode="email"
+        autocomplete="username"
+        {% if errors.login %}aria-invalid="true"{% endif %}
+      />
+    </label>
+    <label class="field">
+      <span>Password</span>
+      <input
+        name="password"
+        type="password"
+        required
+        autocomplete="current-password"
+        {% if errors.login %}aria-invalid="true"{% endif %}
+      />
+    </label>
+    <div class="actions">
+      <button type="submit" class="button primary">Log in</button>
+    </div>
+  </form>
+  <div class="auth-links">
+    <a class="button quiet" href="/recovery.html">Forgot password?</a>
+    <a class="button quiet" href="/register_form.html">Create account</a>
+  </div>
+</section>
+{% endblock %}

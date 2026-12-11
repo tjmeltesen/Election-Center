@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title|default:"Elections Center" }}{% endblock %}
+
+{% block content %}
+<section class="panel">
+  <header class="panel-head">
+    <h1>{{ title|default:"Elections Center" }}</h1>
+  </header>
+  {% if message %}
+  <p>{{ message }}</p>
+  {% endif %}
+  {% if resend_user_id %}
+  <form action="/users/account/resend" method="post">
+    {% csrf_token %}
+    <input name="user_id" type="hidden" value="{{ resend_user_id }}" />
+    <div class="actions">
+      <button class="button primary" type="submit">Resend temporary password</button>
+      <a class="button secondary" href="/users">Cancel</a>
+    </div>
+  </form>
+  {% endif %}
+  <div class="actions">
+    <a class="button secondary" href="{{ back_url|default:'/home' }}">{{ back_label|default:"Back" }}</a>
+  </div>
+</section>
+{% endblock %}

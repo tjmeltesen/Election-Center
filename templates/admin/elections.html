@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+
+{% block title %}Elections{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <div class="heading-line">
+    <div>
+      <h1>Elections</h1>
+      <p>Set polling windows, participating precincts, races, and candidates.</p>
+    </div>
+    {% if request.user.role == "Administrator" %}
+    <a class="button primary" href="/elections/new">+ New election</a>
+    {% endif %}
+  </div>
+</header>
+
+<nav class="tabs" aria-label="Election views">
+  <a href="/elections?tab=elections" {% if tab == "elections" %}aria-current="page"{% endif %}>Elections</a>
+  <a href="/elections?tab=precincts" {% if tab == "precincts" %}aria-current="page"{% endif %}>Participating precincts</a>
+</nav>
+
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>{% if tab == "precincts" %}Participating precincts{% else %}Election register{% endif %}</h2>
+    </div>
+  </header>
+
+  <form action="/elections" method="get">
+    <input name="tab" type="hidden" value="{{ tab }}" />
+    <div class="form-grid">
+      <label class="field">
+        <span>Search elections</span>
+        <input name="q" type="search" value="{{ q_filter }}" />
+      </label>
+      <label class="field">
+        <span>Status</span>
+        <select name="status">
+          <option value="">All statuses</option>
+          {% for item in statuses %}
+          <option value="{{ item }}" {% if status_filter == item %}selected{% endif %}>{{ item }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span>Polling date (CST)</span>
+        <input name="date" type="date" value="{{ date_filter }}" />
+      </label>
+    </div>
+    <div class="actions">
+      <button class="button primary" type="submit">Apply filters</button>
+      <a class="button secondary" href="/elections?tab={{ tab }}">Clear</a>
+    </div>
+  </form>
+
+  {% if tab == "precincts" %}
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Participating precincts">
+    {% if precinct_rows %}
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Election</th>
+          <th scope="col">Opens (CST)</th>
+          <th scope="col">Precinct</th>
+          <th scope="col">Races</th>
+          <th scope="col">Status</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in precinct_rows %}
+        <tr>
+          <td>{{ row.election.name }}</td>
+          <td>{{ row.start_central }}</td>
+          <td>{{ row.precinct_label }}</td>
+          <td>
+            {% if row.race_names %}
+              {{ row.race_names|join:", " }}
+            {% else %}
+              <small>No races assigned</small>
+            {% endif %}
+          </td>
+          <td><span class="pill {{ row.status_pill }}">{{ row.election.election_status }}</span></td>
+          <td class="actions">
+            <a class="button quiet" href="/ballots?election_id={{ row.election.election_id }}&precinct_id={{ row.precinct.precinct_id }}">Ballot</a>
+            {% if request.user.role == "Administrator" %}
+            <a class="button quiet" href="/elections/edit?election_id={{ row.election.election_id }}">Edit election</a>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">No participating precincts to show.</p>
+    {% endif %}
+  </div>
+  {% else %}
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Elections">
+    {% if election_rows %}
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Election</th>
+          <th scope="col">Opens (CST)</th>
+          <th scope="col">Closes (CST)</th>
+          <th scope="col">Status</th>
+          <th scope="col">Precincts</th>
+          <th scope="col">Races</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in election_rows %}
+        <tr>
+          <td><strong>{{ row.election.name }}</strong></td>
+          <td>{{ row.start_central }}</td>
+          <td>{{ row.end_central }}</td>
+          <td><span class="pill {{ row.status_pill }}">{{ row.election.election_status }}</span></td>
+          <td>
+            {{ row.precinct_count }}
+            {% if row.precincts %}
+            <small>
+              {% for p in row.precincts %}{{ p.precinct_name }}{% if not forloop.last %}, {% endif %}{% endfor %}
+            </small>
+            {% endif %}
+          </td>
+          <td>
+            {% if row.races %}
+            <ul class="plain-list">
+              {% for race in row.races %}
+              <li>
+                {{ race.name }}
+                {% if race.released %}
+                <span class="pill green">Released</span>
+                {% elif request.user.role == "Administrator" and race.can_release %}
+                <a class="button quiet" href="/elections/races/release?race_id={{ race.race_id }}">Release results</a>
+                {% endif %}
+              </li>
+              {% endfor %}
+            </ul>
+            {% else %}
+            <small>No races</small>
+            {% endif %}
+          </td>
+          <td class="actions">
+            {% if request.user.role == "Administrator" %}
+            <a class="button quiet" href="/elections/edit?election_id={{ row.election.election_id }}">Edit</a>
+            {% if row.election.election_status == "Scheduled" %}
+            <a class="button quiet" href="/elections/delete?kind=elections&record_id={{ row.election.election_id }}">Delete</a>
+            {% endif %}
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">No elections to show.</p>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

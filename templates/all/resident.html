@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block title %}Voter profile{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <div class="back">
+    <a class="back-link" href="{{ back_url|default:'/voters' }}">← Back to voter directory</a>
+  </div>
+  <div class="heading-line">
+    <div>
+      <h1>{% if profile %}{{ profile.name }}{% else %}Voter profile{% endif %}</h1>
+    </div>
+  </div>
+</header>
+
+{% if fields %}
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>Voter details</h2>
+    </div>
+  </header>
+  <dl class="facts">
+    {% for item in fields %}
+    <div>
+      <dt>{{ item.label }}</dt>
+      <dd>{{ item.value }}</dd>
+    </div>
+    {% endfor %}
+  </dl>
+</section>
+{% if is_limited %}
+<aside class="notice" role="status">
+  <p>Contact details and full date of birth are visible to Administrators only.</p>
+</aside>
+{% endif %}
+{% endif %}
+{% endblock %}

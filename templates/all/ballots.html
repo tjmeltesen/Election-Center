@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+
+{% block title %}{% if creating %}Prepare a ballot{% else %}Precinct ballots{% endif %}{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  {% if creating %}
+  <div class="back">
+    <a class="back-link" href="/ballots">← Ballots</a>
+  </div>
+  {% endif %}
+  <div class="heading-line">
+    <div>
+      {% if creating %}
+      <h1>Prepare a ballot</h1>
+      <p>Select an upcoming election and precinct, then review its races before generating.</p>
+      {% else %}
+      <h1>Precinct ballots</h1>
+      <p>Assemble and preview one ballot template per participating precinct.</p>
+      {% endif %}
+    </div>
+    {% if not creating and request.user.role == "Administrator" %}
+    <a class="button primary" href="/ballots/new">Prepare ballot</a>
+    {% endif %}
+  </div>
+</header>
+
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>{% if creating %}Ungenerated precinct ballots{% else %}Ballot templates{% endif %}</h2>
+    </div>
+  </header>
+
+  {% if not creating %}
+  <form action="/ballots" method="get">
+    <div class="form-grid">
+      <label class="field">
+        <span>Election name</span>
+        <input name="election_name" type="search" value="{{ election_name }}" />
+      </label>
+      <label class="field">
+        <span>Precinct</span>
+        <input name="precinct_search" type="search" value="{{ precinct_search }}" />
+      </label>
+    </div>
+    <div class="actions">
+      <button class="button primary" type="submit">Apply filters</button>
+      <a class="button secondary" href="/ballots">Clear</a>
+    </div>
+  </form>
+  {% endif %}
+
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Ballot templates">
+    {% if pairs %}
+    <table>
+      <thead>
+        {% if creating %}
+        <tr>
+          <th scope="col">Election</th>
+          <th scope="col">Precinct</th>
+          <th scope="col">Opens (CST)</th>
+          <th scope="col">Closes (CST)</th>
+          <th scope="col">Action</th>
+        </tr>
+        {% else %}
+        <tr>
+          <th scope="col">Election</th>
+          <th scope="col">Precinct</th>
+          <th scope="col">Date</th>
+          <th scope="col">Races</th>
+          <th scope="col">Created</th>
+          <th scope="col">Activated</th>
+          <th scope="col">Action</th>
+        </tr>
+        {% endif %}
+      </thead>
+      <tbody>
+        {% for item in pairs %}
+        {% if creating %}
+        <tr>
+          <td>{{ item.election_name }}</td>
+          <td>{{ item.precinct_label }}</td>
+          <td>{{ item.start_central }}</td>
+          <td>{{ item.end_central }}</td>
+          <td>
+            <a class="button quiet" href="/ballots/preview?election_id={{ item.election_id }}&precinct_id={{ item.precinct_id }}">Review ballot</a>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td>{{ item.election_name }}</td>
+          <td>{{ item.precinct_label }}</td>
+          <td>{{ item.polling_date }}</td>
+          <td>{{ item.race_count }}</td>
+          <td>
+            <span class="pill {% if item.created %}green{% endif %}">
+              {% if item.created %}Created{% else %}Not created{% endif %}
+            </span>
+          </td>
+          <td>
+            <span class="pill {% if item.activated %}green{% endif %}">
+              {% if item.activated %}Active{% else %}Inactive{% endif %}
+            </span>
+          </td>
+          <td>
+            <a class="button quiet" href="/ballots?election_id={{ item.election_id }}&precinct_id={{ item.precinct_id }}">Open</a>
+          </td>
+        </tr>
+        {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">No records to show.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

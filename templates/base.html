@@ -1,0 +1,132 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{% block title %}Elections Center{% endblock %} · Elections Center</title>
+    <link rel="stylesheet" href="{% static 'css/styles.css' %}" />
+    <link rel="stylesheet" href="{% static 'css/connected.css' %}" />
+    {% block extra_head %}{% endblock %}
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <div class="layout">
+      <header class="site-header">
+        <div class="site-container site-header-inner">
+          <a class="brand" href="{% if request.user.is_authenticated and not request.user.must_change_password %}/home{% else %}/{% endif %}">
+            <span class="brand-mark" aria-hidden="true"></span>Elections Center
+          </a>
+          {% if request.user.is_authenticated and not request.user.must_change_password %}
+          <details class="account-menu">
+            <summary>
+              <span class="account-name">
+                <strong>{{ request.user.name }}</strong>
+                <small>{{ request.user.role }}</small>
+              </span>
+            </summary>
+            <div class="account-links">
+              <a href="/account_settings">My profile</a>
+              <a href="/logout">Sign out</a>
+            </div>
+          </details>
+          {% else %}
+          <div class="site-account-actions">
+            <a class="site-login" href="/login_form.html">Log in</a>
+            <a class="button primary" href="/register_form.html">Create account</a>
+          </div>
+          {% endif %}
+        </div>
+        <nav class="site-container site-nav account-navigation" aria-label="Elections Center navigation">
+          <ul class="nav nav-tabs">
+            {% if not request.user.is_authenticated or request.user.must_change_password %}
+            <li>
+              <a class="nav-link{% if request.path == '/' %} active{% endif %}" href="/" {% if request.path == '/' %}aria-current="page"{% endif %}>Home</a>
+            </li>
+            {% else %}
+            <li>
+              <a class="nav-link{% if request.path == '/home' %} active{% endif %}" href="/home" {% if request.path == '/home' %}aria-current="page"{% endif %}>Overview</a>
+            </li>
+            {% if request.user.role == 'Administrator' or request.user.role == 'Poll Manager' %}
+            <li>
+              <a class="nav-link{% if request.path|slice:':10' == '/elections' %} active{% endif %}" href="/elections" {% if request.path|slice:':10' == '/elections' %}aria-current="page"{% endif %}>Elections</a>
+            </li>
+            {% endif %}
+            {% if request.user.role == 'Administrator' %}
+            <li>
+              <a class="nav-link{% if request.path|slice:':10' == '/geography' or request.path|slice:':10' == '/precincts' %} active{% endif %}" href="/geography" {% if request.path|slice:':10' == '/geography' or request.path|slice:':10' == '/precincts' %}aria-current="page"{% endif %}>Geography</a>
+            </li>
+            {% endif %}
+            {% if request.user.role == 'Administrator' or request.user.role == 'Poll Manager' %}
+            <li>
+              <a class="nav-link{% if request.path|slice:':8' == '/ballots' %} active{% endif %}" href="/ballots" {% if request.path|slice:':8' == '/ballots' %}aria-current="page"{% endif %}>Ballots</a>
+            </li>
+            <li>
+              <a class="nav-link{% if request.path|slice:':7' == '/voters' %} active{% endif %}" href="/voters" {% if request.path|slice:':7' == '/voters' %}aria-current="page"{% endif %}>Voter directory</a>
+            </li>
+            <li>
+              <a class="nav-link{% if request.path|slice:':6' == '/users' or request.path|slice:':9' == '/requests' %} active{% endif %}" href="/users" {% if request.path|slice:':6' == '/users' or request.path|slice:':9' == '/requests' %}aria-current="page"{% endif %}>User accounts</a>
+            </li>
+            {% endif %}
+            {% if request.user.role == 'Voter' %}
+            <li>
+              <a class="nav-link{% if request.path|slice:':5' == '/vote' %} active{% endif %}" href="/vote" {% if request.path|slice:':5' == '/vote' %}aria-current="page"{% endif %}>My ballot</a>
+            </li>
+            {% endif %}
+            <li>
+              <a class="nav-link{% if request.path == '/results' %} active{% endif %}" href="/results" {% if request.path == '/results' %}aria-current="page"{% endif %}>Election results</a>
+            </li>
+            {% if request.user.role == 'Administrator' or request.user.role == 'Poll Manager' %}
+            <li>
+              <a class="nav-link{% if request.path == '/results/declare' %} active{% endif %}" href="/results/declare" {% if request.path == '/results/declare' %}aria-current="page"{% endif %}>Declarations</a>
+            </li>
+            {% endif %}
+            {% endif %}
+          </ul>
+        </nav>
+      </header>
+      <main id="main" tabindex="-1">
+        {% if messages %}
+          {% for msg in messages %}
+          <aside class="notice {% if 'error' in msg.tags %}error{% elif 'success' in msg.tags %}success{% endif %}" role="status">
+            <div>
+              <strong>Elections Center</strong>
+              <p>{{ msg }}</p>
+            </div>
+          </aside>
+          {% endfor %}
+        {% endif %}
+        {% if notice_message %}
+        <aside class="notice success" role="status">
+          <div>
+            <strong>Elections Center</strong>
+            <p>{{ notice_message }}</p>
+          </div>
+        </aside>
+        {% endif %}
+        {% if errors %}
+        <aside class="notice error" role="alert" tabindex="-1">
+          <div>
+            <strong>Please check these details</strong>
+            <ul>
+              {% for field, err in errors.items %}
+              <li>{{ err }}</li>
+              {% endfor %}
+            </ul>
+          </div>
+        </aside>
+        {% endif %}
+        {% block content %}{% endblock %}
+      </main>
+      <footer class="site-container preview-footer">
+        <a class="brand" href="/">Elections Center</a>
+        <nav class="quick-links" aria-label="Quick links">
+          <h2>Quick links</h2>
+          <a href="/voting-guide">Voting guide</a>
+          <a href="/help">Help</a>
+        </nav>
+      </footer>
+    </div>
+    {% block extra_scripts %}{% endblock %}
+  </body>
+</html>

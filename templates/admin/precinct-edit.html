@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Create a precinct{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/geography.css' %}" />
+{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <div class="back">
+    <a class="back-link" href="/geography?level=precinct">← Precincts</a>
+  </div>
+  <div class="heading-line">
+    <div>
+      <h1>Create a precinct</h1>
+      <p>Enter the polling location and office contact details.</p>
+    </div>
+  </div>
+</header>
+
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>Precinct setup</h2>
+    </div>
+  </header>
+  <form action="/precincts/new" method="post">
+    {% csrf_token %}
+    <div class="form-grid">
+      <label class="field">
+        <span>Precinct name</span>
+        <input name="precinct_name" type="text" required maxlength="255" value="{{ values.precinct_name|default:'' }}"{% if errors.precinct_name %} aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>City</span>
+        <select name="city_id" required{% if errors.city_id %} aria-invalid="true"{% endif %}>
+          <option value="">Select an option</option>
+          {% for cid, clabel in cities %}
+          <option value="{{ cid }}"{% if cid|stringformat:"s" == values.city_id %} selected{% endif %}>{{ clabel }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="form-grid">
+      <label class="field">
+        <span>Polling location address</span>
+        <input name="polling_location" type="text" required maxlength="255" value="{{ values.polling_location|default:'' }}"{% if errors.polling_location %} aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Office name</span>
+        <input name="office_name" type="text" required maxlength="255" value="{{ values.office_name|default:'' }}"{% if errors.office_name %} aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Office phone</span>
+        <input name="office_phone" type="tel" required value="{{ values.office_phone|default:'' }}"{% if errors.office_phone %} aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Office email</span>
+        <input name="office_email" type="email" required maxlength="255" value="{{ values.office_email|default:'' }}"{% if errors.office_email %} aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Office mailing address</span>
+        <input name="office_mailing_address" type="text" required maxlength="255" value="{{ values.office_mailing_address|default:'' }}"{% if errors.office_mailing_address %} aria-invalid="true"{% endif %} />
+      </label>
+    </div>
+    <div class="actions">
+      <button class="button primary" type="submit">Create precinct</button>
+      <a class="button secondary" href="/geography?level=precinct">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

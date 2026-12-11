@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block title %}My profile{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <h1>My profile</h1>
+</header>
+<div class="preview-races">
+  <section class="panel">
+    <header class="panel-head">
+      <h2>Account details</h2>
+      <a class="button secondary" href="/account_settings?edit=account">Change account details</a>
+    </header>
+    <dl class="facts">
+      <div>
+        <dt>Full name</dt>
+        <dd>{{ account.name|default:"Not provided" }}</dd>
+      </div>
+      <div>
+        <dt>Date of birth</dt>
+        <dd>{% if account.dob %}{{ account.dob|date:"Y-m-d" }}{% else %}Not provided{% endif %}</dd>
+      </div>
+      <div>
+        <dt>Email</dt>
+        <dd>{{ account.email|default:"Not provided" }}</dd>
+      </div>
+      <div>
+        <dt>Phone</dt>
+        <dd>{{ account.phone|default:"Not provided" }}</dd>
+      </div>
+      <div>
+        <dt>Phone carrier</dt>
+        <dd>{{ carrier_display|default:"Not provided" }}</dd>
+      </div>
+    </dl>
+  </section>
+  <section class="panel">
+    <header class="panel-head">
+      <h2>Primary residence</h2>
+      <a class="button secondary" href="/account_settings?edit=address">Change address</a>
+    </header>
+    <dl class="facts">
+      <div>
+        <dt>Street address</dt>
+        <dd>{% if address and address.street %}{{ address.street }}{% else %}Not provided{% endif %}</dd>
+      </div>
+      <div>
+        <dt>ZIP code</dt>
+        <dd>
+          {% if address and address.zip_code %}
+            {{ address.zip_code }}{% if address.zip_plus4 %}-{{ address.zip_plus4 }}{% endif %}
+          {% else %}
+            Not provided
+          {% endif %}
+        </dd>
+      </div>
+    </dl>
+  </section>
+  <section class="panel">
+    <header class="panel-head">
+      <h2>Sign-in and security</h2>
+      <a class="button secondary" href="/account_settings?edit=password">Change password</a>
+    </header>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block title %}Help{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <div class="heading-line">
+    <div>
+      <h1>Help</h1>
+      <p>Ask a question about the Elections Center or report a problem.</p>
+    </div>
+  </div>
+</header>
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>Contact support</h2>
+    </div>
+  </header>
+  <p>
+    For profile and precinct questions, contact your election office. To recover
+    account access, request a code using your email address or phone number.
+  </p>
+  <div class="actions">
+    <a class="button secondary" href="/recovery.html">Recover account</a>
+  </div>
+</section>
+{% endblock %}

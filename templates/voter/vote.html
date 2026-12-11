@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+
+{% block title %}My ballot{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <div class="heading-line">
+    <div>
+      <h1>My ballot</h1>
+      <p>Eligible elections, ballot activation windows, and polling location details.</p>
+    </div>
+  </div>
+</header>
+
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>Your elections</h2>
+      <p>You can open and cast your ballot while the election and precinct ballot window are open.</p>
+    </div>
+  </header>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Eligible elections">
+    {% if elections %}
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Election</th>
+          <th scope="col">Precinct</th>
+          <th scope="col">Election window</th>
+          <th scope="col">Ballot activation</th>
+          <th scope="col">Status</th>
+          <th scope="col">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in elections %}
+        <tr>
+          <td><strong>{{ row.name }}</strong></td>
+          <td>{{ row.precinct_name }}</td>
+          <td>
+            {{ row.start_date_display }}
+            <small>Ends {{ row.end_date_display }}</small>
+          </td>
+          <td>
+            {% if row.is_activated %}
+              {% if row.state == "Open" %}
+              <span class="pill green">Activated</span>
+              {% else %}
+              <span>Scheduled</span>
+              {% endif %}
+              <small>{{ row.activation_start_display }} – {{ row.activation_end_display }}</small>
+            {% else %}
+              <span class="pill">Not activated</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if row.state == "Open" or row.state == "Voted" %}
+            <span class="pill green">{{ row.state }}</span>
+            {% elif row.state == "Not open" %}
+            <span class="pill amber">{{ row.state }}</span>
+            {% else %}
+            <span class="pill">{{ row.state }}</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if row.state == "Open" %}
+            <a class="button primary" href="/vote/ballot?election_id={{ row.election_id }}">Vote now</a>
+            {% elif row.state == "Voted" %}
+            <span class="pill green">Ballot cast</span>
+            {% else %}
+            <span>—</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty">
+      <h3>No elections at this time</h3>
+      <p>Eligible elections for your precinct will appear here once scheduled or opened.</p>
+    </div>
+    {% endif %}
+  </div>
+</section>
+
+{% for contact in precinct_contacts %}
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>Polling location &amp; election office · {{ contact.precinct_name }}</h2>
+    </div>
+  </header>
+  {% if contact.polling_location or contact.office_name or contact.office_phone or contact.office_email or contact.office_mailing_address %}
+  <dl class="facts">
+    <div>
+      <dt>Polling location</dt>
+      <dd>{{ contact.polling_location|default:"Not provided" }}</dd>
+    </div>
+    <div>
+      <dt>Election office</dt>
+      <dd>{{ contact.office_name|default:"Not provided" }}</dd>
+    </div>
+    <div>
+      <dt>Office phone</dt>
+      <dd>{{ contact.office_phone|default:"Not provided" }}</dd>
+    </div>
+    <div>
+      <dt>Office email</dt>
+      <dd>{{ contact.office_email|default:"Not provided" }}</dd>
+    </div>
+    <div>
+      <dt>Mailing address</dt>
+      <dd>{{ contact.office_mailing_address|default:"Not provided" }}</dd>
+    </div>
+  </dl>
+  {% else %}
+  <p class="hint">Polling location and office contact details have not been added for this precinct yet.</p>
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}

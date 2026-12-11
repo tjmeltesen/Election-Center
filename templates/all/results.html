@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+
+{% block title %}Election results{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  {% if result %}
+  <div class="back">
+    <a class="back-link" href="/results">← Back to election results</a>
+  </div>
+  <div class="heading-line">
+    <div>
+      <h1>{{ result.name }}</h1>
+      <p>Polling ended {{ result.end_date_display }}</p>
+    </div>
+  </div>
+  {% else %}
+  <div class="heading-line">
+    <div>
+      <h1>Election results</h1>
+      <p>View declared totals released after polls close.</p>
+    </div>
+  </div>
+  {% endif %}
+</header>
+
+{% if result %}
+  {% if result.races %}
+  <div class="preview-races">
+    {% for race in result.races %}
+    <section class="panel">
+      <header class="panel-head">
+        <div>
+          <h2>{{ race.name }}</h2>
+        </div>
+      </header>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="{{ race.name }}">
+        {% if race.candidates %}
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Candidate</th>
+              <th scope="col">Total votes</th>
+              <th scope="col">Share</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for candidate in race.candidates %}
+            <tr>
+              <td>
+                <strong>{{ candidate.name }}</strong>
+                {% if candidate.party_affiliation %}
+                <small>{{ candidate.party_affiliation }}</small>
+                {% endif %}
+              </td>
+              <td>{{ candidate.vote_count }}</td>
+              <td>{{ candidate.share_display }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div class="empty">
+          <p>No candidates in this race.</p>
+        </div>
+        {% endif %}
+      </div>
+    </section>
+    {% endfor %}
+  </div>
+  {% else %}
+  <section class="panel">
+    <div class="empty">
+      <p>This election has no race results.</p>
+    </div>
+  </section>
+  {% endif %}
+{% else %}
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>Released elections</h2>
+    </div>
+  </header>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Released elections">
+    {% if elections %}
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Election</th>
+          <th scope="col">Polling ended</th>
+          <th scope="col">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for election in elections %}
+        <tr>
+          <td><strong>{{ election.name }}</strong></td>
+          <td>{{ election.end_date_display }}</td>
+          <td>
+            <a class="button secondary" href="/results?election_id={{ election.election_id }}">View results</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty">
+      <h3>No results released yet</h3>
+      <p>No election results have been released yet.</p>
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+
+{% block title %}User accounts{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <div class="heading-line">
+    <div>
+      <h1>User accounts</h1>
+      <p>Create staff logins, manage roles and account status, and review pending profile requests.</p>
+    </div>
+    <a class="button primary" href="/users/create">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 5v14M5 12h14" />
+      </svg>
+      Create account
+    </a>
+  </div>
+</header>
+
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>Account register</h2>
+    </div>
+  </header>
+  <form action="/users" method="get">
+    <div class="filters">
+      <label class="field">
+        <span>Name, account ID, or email</span>
+        <input name="q" type="search" value="{{ query.q }}" {% if errors.q %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Role</span>
+        <select name="role" {% if errors.role %}aria-invalid="true"{% endif %}>
+          <option value="">All roles</option>
+          {% for r in roles %}
+          <option value="{{ r }}" {% if query.role == r %}selected{% endif %}>{{ r }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span>Status</span>
+        <select name="status" {% if errors.status %}aria-invalid="true"{% endif %}>
+          <option value="">All statuses</option>
+          {% for s in statuses %}
+          <option value="{{ s }}" {% if query.status == s %}selected{% endif %}>{{ s }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span>Submitted on/after</span>
+        <input name="start_date" type="date" value="{{ query.start_date }}" {% if errors.start_date %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Submitted on/before</span>
+        <input name="end_date" type="date" value="{{ query.end_date }}" {% if errors.end_date %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>ZIP code</span>
+        <input name="zip_code" type="text" inputmode="numeric" value="{{ query.zip_code }}" {% if errors.zip_code %}aria-invalid="true"{% endif %} />
+      </label>
+    </div>
+    <div class="actions">
+      <button class="button primary" type="submit">Apply filters</button>
+      <a class="button secondary" href="/users">Cancel</a>
+    </div>
+  </form>
+
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Account register">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Account</th>
+          <th scope="col">Email</th>
+          <th scope="col">Role</th>
+          <th scope="col">Status</th>
+          <th scope="col">Precinct</th>
+          <th scope="col">ZIP</th>
+          <th scope="col">Submitted</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td>{{ row.account.name }}</td>
+          <td>{{ row.account.email }}</td>
+          <td>
+            {% if row.editable %}
+            <form class="inline-change" method="post" action="/users/account/role">
+              {% csrf_token %}
+              <input type="hidden" name="user_id" value="{{ row.account.user_id }}" />
+              <input type="hidden" name="return_to" value="{{ row.return_to }}" />
+              <select name="role_name" aria-label="Role for account {{ row.account.user_id }}">
+                {% for r in assignable_roles %}
+                <option value="{{ r }}" {% if row.account.role == r %}selected{% endif %}>{{ r }}</option>
+                {% endfor %}
+              </select>
+              <button class="button quiet" type="submit">Save</button>
+            </form>
+            {% else %}
+            {{ row.account.role }}
+            {% endif %}
+          </td>
+          <td>
+            {% if row.editable %}
+            <form class="inline-change" method="post" action="/users/account/status">
+              {% csrf_token %}
+              <input type="hidden" name="user_id" value="{{ row.account.user_id }}" />
+              <input type="hidden" name="return_to" value="{{ row.return_to }}" />
+              <select name="account_status" aria-label="Status for account {{ row.account.user_id }}">
+                {% for s in editable_statuses %}
+                <option value="{{ s }}" {% if row.account.account_status == s %}selected{% endif %}>{{ s }}</option>
+                {% endfor %}
+              </select>
+              <button class="button quiet" type="submit">Save</button>
+            </form>
+            {% else %}
+            <span class="pill {{ row.status_pill }}"><i></i>{{ row.account.account_status }}</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if row.account.role != "Poll Manager" %}
+            —
+            {% elif row.can_edit_precinct %}
+            <form class="inline-change" method="post" action="/users/account/precinct">
+              {% csrf_token %}
+              <input type="hidden" name="user_id" value="{{ row.account.user_id }}" />
+              <input type="hidden" name="return_to" value="{{ row.return_to }}" />
+              <select name="precinct_id" aria-label="Precinct for account {{ row.account.user_id }}">
+                <option value="">No precinct</option>
+                {% for pid, label in precincts %}
+                <option value="{{ pid }}" {% if row.account.precinct_id == pid %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+              <button class="button quiet" type="submit">Save</button>
+            </form>
+            {% else %}
+            {{ row.account.precinct.precinct_name|default:"None" }}
+            {% endif %}
+          </td>
+          <td>{{ row.zip_code|default:"—" }}</td>
+          <td>{% if row.submitted_at %}{{ row.submitted_at|date:"Y-m-d H:i" }} UTC{% else %}—{% endif %}</td>
+          <td>
+            <div class="actions">
+              {% if row.review_request_id %}
+              <a class="button quiet" href="/requests/review?request_id={{ row.review_request_id }}">Review application</a>
+              {% endif %}
+              <a class="button quiet" href="{{ row.manage_url }}">Manage</a>
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="8" class="empty">No records to show.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% if result and result.total %}
+<nav class="actions" aria-label="Result pages">
+  {% if prev_url %}
+  <a class="button secondary" href="{{ prev_url }}">Previous</a>
+  {% endif %}
+  <span>Page {{ result.page }} of {{ result.pages }} · {{ result.total }} records</span>
+  {% if next_url %}
+  <a class="button secondary" href="{{ next_url }}">Next</a>
+  {% endif %}
+</nav>
+{% endif %}
+{% endblock %}

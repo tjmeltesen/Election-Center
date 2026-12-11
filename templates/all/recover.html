@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}Password recovery{% endblock %}
+
+{% block content %}
+<section class="auth-card">
+  <h1>Password recovery</h1>
+  <p>Enter your email address or 10-digit phone number to request a reset code.</p>
+  <form action="/password-recovery" method="post">
+    {% csrf_token %}
+    <label class="field">
+      <span>Email address or phone number</span>
+      <input name="identifier" type="text" value="{{ identifier|default:'' }}" required {% if errors.identifier %}aria-invalid="true"{% endif %} />
+    </label>
+    <div class="actions">
+      <button class="button primary" type="submit">Send code</button>
+      <a class="button secondary" href="/login_form.html">Cancel</a>
+    </div>
+  </form>
+  <div class="auth-links">
+    <a class="button quiet" href="/login_form.html">Back to sign in</a>
+  </div>
+</section>
+{% endblock %}

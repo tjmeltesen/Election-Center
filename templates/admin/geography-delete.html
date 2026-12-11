@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+
+{% block title %}Delete {{ level_label }}{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <div class="back">
+    <a class="back-link" href="{{ back_url }}">← Back to geography</a>
+  </div>
+  <div class="heading-line">
+    <div>
+      <h1>Delete {{ level_label|lower }}</h1>
+      <p>{{ unit_name }}</p>
+    </div>
+  </div>
+</header>
+
+<section class="panel">
+  {% if blocked %}
+  <aside class="notice error" role="alert">
+    <div>
+      <strong>Deletion blocked</strong>
+      <p>{{ blocked }}</p>
+    </div>
+  </aside>
+  <div class="actions">
+    <a class="button secondary" href="{{ back_url }}">Back</a>
+  </div>
+  {% else %}
+  <p>Confirm deleting <strong>{{ unit_name }}</strong>. This action cannot be undone.</p>
+  <form action="/geography/delete" method="post">
+    {% csrf_token %}
+    <input type="hidden" name="level" value="{{ level }}" />
+    <input type="hidden" name="unit_id" value="{{ unit_id }}" />
+    <div class="actions">
+      <button class="button danger" type="submit">Confirm delete</button>
+      <a class="button secondary" href="{{ back_url }}">Cancel</a>
+    </div>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

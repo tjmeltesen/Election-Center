@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+
+{% block title %}Voter directory{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <div class="heading-line">
+    <div>
+      <h1>Voter directory</h1>
+      <p>Search voters and resident records, and confirm precinct assignments.</p>
+    </div>
+  </div>
+</header>
+
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>Voter search</h2>
+    </div>
+  </header>
+  <form action="/voters" method="get">
+    <input name="sort" type="hidden" value="{{ sort }}" />
+    <input name="dir" type="hidden" value="{{ direction }}" />
+    <div class="filters">
+      <label class="field">
+        <span>Name</span>
+        <input name="name" type="search" value="{{ values.name }}" {% if errors.name %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Voter ID</span>
+        <input name="voter_id" type="number" value="{{ values.voter_id }}" {% if errors.voter_id %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Minimum age</span>
+        <input name="min_age" type="number" min="0" max="130" value="{{ values.min_age }}" {% if errors.min_age %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Maximum age</span>
+        <input name="max_age" type="number" min="0" max="130" value="{{ values.max_age }}" {% if errors.max_age %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>State</span>
+        <select name="state_id" {% if errors.state_id %}aria-invalid="true"{% endif %}>
+          <option value="">All states</option>
+          {% for sid, label in states %}
+          <option value="{{ sid }}" {% if values.state_id == sid|stringformat:"s" %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span>County</span>
+        <select name="county_id" {% if errors.county_id %}aria-invalid="true"{% endif %}>
+          <option value="">All counties</option>
+          {% for cid, label in counties %}
+          <option value="{{ cid }}" {% if values.county_id == cid|stringformat:"s" %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span>City</span>
+        <select name="city_id" {% if errors.city_id %}aria-invalid="true"{% endif %}>
+          <option value="">All cities</option>
+          {% for cid, label in cities %}
+          <option value="{{ cid }}" {% if values.city_id == cid|stringformat:"s" %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span>ZIP code</span>
+        <input name="zip" type="text" value="{{ values.zip }}" {% if errors.zip %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Precinct</span>
+        <select name="precinct_id" {% if errors.precinct_id %}aria-invalid="true"{% endif %}>
+          <option value="">All precincts</option>
+          {% for pid, label in precincts %}
+          <option value="{{ pid }}" {% if values.precinct_id == pid|stringformat:"s" %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span>Registration status</span>
+        <select name="status" {% if errors.status %}aria-invalid="true"{% endif %}>
+          <option value="">All statuses</option>
+          {% for s in statuses %}
+          <option value="{{ s }}" {% if values.status == s %}selected{% endif %}>{{ s }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="actions">
+      <button class="button primary" type="submit">Apply filters</button>
+      <a class="button secondary" href="/voters">Cancel</a>
+    </div>
+  </form>
+
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Voter search results">
+    <table>
+      <thead>
+        <tr>
+          {% for col in column_headers %}
+          <th scope="col" aria-sort="{{ col.aria_sort }}">
+            <a class="button quiet" href="{{ col.url }}">{{ col.label }}</a>
+          </th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in voter_rows %}
+        <tr>
+          <td>{{ row.voter_id }}</td>
+          <td><a href="{{ row.profile_url }}">{{ row.name }}</a></td>
+          <td>{{ row.zip }}</td>
+          <td>{{ row.precinct }}</td>
+          <td><span class="pill {{ row.status_pill }}"><i></i>{{ row.status }}</span></td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="5" class="empty">No records to show.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% if result and result.total %}
+<nav class="actions" aria-label="Result pages">
+  {% if prev_url %}
+  <a class="button secondary" href="{{ prev_url }}">Previous</a>
+  {% endif %}
+  <span>Page {{ result.page }} of {{ result.pages }} · {{ result.total }} records</span>
+  {% if next_url %}
+  <a class="button secondary" href="{{ next_url }}">Next</a>
+  {% endif %}
+</nav>
+{% endif %}
+
+{% if filter_chips %}
+<div class="actions" aria-label="Active filters">
+  {% for chip in filter_chips %}
+  <a class="button quiet" href="{{ chip.url }}">{{ chip.label }}</a>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

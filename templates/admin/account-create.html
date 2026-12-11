@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+
+{% block title %}Create account{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <div class="back">
+    <a class="back-link" href="/users">← User accounts</a>
+  </div>
+  <div class="heading-line">
+    <div>
+      <h1>Create an account</h1>
+      <p>Choose the profile to create.</p>
+    </div>
+  </div>
+</header>
+
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>Account details</h2>
+    </div>
+  </header>
+  <form action="/users/create" method="post">
+    {% csrf_token %}
+    <div class="form-grid">
+      <label class="field">
+        <span>Full name</span>
+        <input name="name" type="text" value="{{ form_data.name|default:'' }}" required {% if errors.name %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Email</span>
+        <input name="email" type="email" value="{{ form_data.email|default:'' }}" required {% if errors.email %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Phone</span>
+        <input name="phone" type="tel" value="{{ form_data.phone|default:'' }}" required {% if errors.phone %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Phone carrier</span>
+        <select name="carrier" required {% if errors.carrier %}aria-invalid="true"{% endif %}>
+          <option value="">Select an option</option>
+          {% for value, label in carriers %}
+          <option value="{{ value }}" {% if form_data.carrier == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span>Date of birth</span>
+        <input name="dob" type="date" value="{{ form_data.dob|default:'' }}" required {% if errors.dob %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Primary residential address</span>
+        <input name="address" type="text" value="{{ form_data.address|default:'' }}" required {% if errors.address %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>ZIP code</span>
+        <input name="zip_code" type="text" value="{{ form_data.zip_code|default:'' }}" required pattern="[0-9]{5}" inputmode="numeric" {% if errors.zip_code %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>ZIP+4 extension (optional)</span>
+        <input name="zip_plus4" type="text" value="{{ form_data.zip_plus4|default:'' }}" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" {% if errors.zip_plus4 %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Role</span>
+        <select name="role_name" required {% if errors.role %}aria-invalid="true"{% endif %}>
+          <option value="">Select an option</option>
+          {% for r in roles %}
+          <option value="{{ r }}" {% if form_data.role_name == r %}selected{% endif %}>{{ r }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="actions">
+      <button class="button primary" type="submit">Create account</button>
+      <a class="button secondary" href="/users">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,475 @@
+{% extends "base.html" %}
+
+{% block title %}{% if editing %}Edit election{% else %}Set up an election{% endif %}{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <div class="back">
+    <a class="back-link" href="/elections">← Elections</a>
+  </div>
+  <div class="heading-line">
+    <div>
+      <h1>{% if editing %}Edit election{% else %}Set up an election{% endif %}</h1>
+      <p>{% if editing %}Update polling details, precincts, races, and candidates.{% else %}Set the polling window, precincts, races, and candidates (Central Time).{% endif %}</p>
+    </div>
+  </div>
+</header>
+
+{% if is_frozen %}
+<aside class="notice error" role="alert">
+  <div>
+    <strong>Editing locked</strong>
+    <p>{{ freeze_reason }}</p>
+  </div>
+</aside>
+{% endif %}
+
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>Election details</h2>
+    </div>
+  </header>
+
+  <form id="election-setup-form" action="{{ form_action }}" method="post">
+    {% csrf_token %}
+    {% if editing %}
+    <input name="election_id" type="hidden" value="{{ election_id }}" />
+    {% endif %}
+    <input name="time_zone" type="hidden" value="{{ form_data.time_zone|default:'America/Chicago' }}" />
+
+    <div class="form-grid">
+      <label class="field">
+        <span>Election title</span>
+        <input name="title" type="text" value="{{ form_data.title }}" required {% if errors.title %}aria-invalid="true"{% endif %} {% if is_frozen %}disabled{% endif %} />
+      </label>
+      <label class="field">
+        <span>Polling date (CST)</span>
+        <input name="polling_date" type="date" value="{{ form_data.polling_date }}" required {% if errors.polling_date %}aria-invalid="true"{% endif %} {% if is_frozen %}disabled{% endif %} />
+      </label>
+      <label class="field">
+        <span>Polls open (CST)</span>
+        <input name="start_time" type="time" value="{{ form_data.start_time }}" required {% if errors.start_time %}aria-invalid="true"{% endif %} {% if is_frozen %}disabled{% endif %} />
+      </label>
+      <label class="field">
+        <span>Closing date (CST, optional)</span>
+        <input name="end_date" type="date" value="{{ form_data.end_date }}" {% if errors.end_date %}aria-invalid="true"{% endif %} {% if is_frozen %}disabled{% endif %} />
+      </label>
+      <label class="field">
+        <span>Polls close (CST)</span>
+        <input name="end_time" type="time" value="{{ form_data.end_time }}" required {% if errors.end_time %}aria-invalid="true"{% endif %} {% if is_frozen %}disabled{% endif %} />
+      </label>
+    </div>
+
+    <fieldset>
+      <legend>Participating precincts</legend>
+      <div>
+        <label class="field">
+          <span>Filter by state, county, or city</span>
+          <input id="geography-filter" type="search" />
+        </label>
+        <p id="precinct-count" role="status"></p>
+        <p id="no-geography" hidden>No matching precincts.</p>
+      </div>
+      <div class="choices" id="precinct-choices">
+        {% for group_label, items in precinct_groups %}
+        <fieldset data-precinct-group="{{ group_label }}">
+          <legend>{{ group_label }}</legend>
+          <div class="choices">
+            {% for pid, pname in items %}
+            {% with pid_str=pid|stringformat:"s" %}
+            <label class="choice">
+              <input
+                type="checkbox"
+                name="precinct_ids"
+                value="{{ pid }}"
+                data-precinct-label="{{ pname }} · {{ group_label }}"
+                {% if pid_str in selected_precinct_ids %}checked{% endif %}
+                {% if is_frozen %}disabled{% endif %}
+              />
+              <span>
+                {{ pname }}
+                {% if pid_str in retained_precinct_ids %}<small>(retained ballot)</small>{% endif %}
+              </span>
+            </label>
+            {% endwith %}
+            {% endfor %}
+          </div>
+        </fieldset>
+        {% empty %}
+        <p class="empty">No precincts available. Add geography records first.</p>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <fieldset id="election-races">
+      <legend>Races</legend>
+      <input name="races" id="id_races" type="hidden" value="[]" />
+      <div id="races-container"></div>
+      {% if not is_frozen %}
+      <button class="button secondary" id="add-race-btn" type="button">+ Add race</button>
+      {% endif %}
+    </fieldset>
+
+    <div class="actions">
+      {% if not is_frozen %}
+      <button class="button primary" type="submit">{% if editing %}Save election{% else %}Create election{% endif %}</button>
+      {% endif %}
+      <a class="button secondary" href="/elections">Cancel</a>
+      {% if editing and not is_frozen %}
+      <a class="button quiet danger" href="/elections/delete?kind=elections&record_id={{ election_id }}">Delete election</a>
+      {% endif %}
+    </div>
+    <p class="form-error" id="setup-form-error" role="alert" tabindex="-1"></p>
+  </form>
+</section>
+
+<template id="precinct-choice-template">
+  <label class="choice">
+    <input type="checkbox" />
+    <span></span>
+  </label>
+</template>
+
+<template id="setup-race-template">
+  <fieldset>
+    <legend data-race-title>New race</legend>
+    <div class="form-grid">
+      <label class="field">
+        <span>Race title</span>
+        <input data-field="race_title" required />
+      </label>
+      <label class="field">
+        <span>Office name</span>
+        <input data-field="office_name" required />
+      </label>
+      <label class="field">
+        <span>Term in years</span>
+        <input data-field="term_length" type="number" min="1" max="10" required />
+      </label>
+      <label class="field">
+        <span>Electoral constituency</span>
+        <select data-field="constituency_id" required></select>
+      </label>
+    </div>
+    <fieldset>
+      <legend data-race-precinct-title>Precincts voting in this race</legend>
+      <div class="choices" data-race-precincts></div>
+      <p data-precinct-warning class="field-error" role="status" hidden></p>
+    </fieldset>
+    <p data-setup-error class="field-error" hidden></p>
+    <h3>Candidates</h3>
+    <div data-candidates></div>
+    <div class="actions">
+      <button class="button secondary" data-add-candidate type="button">+ Add candidate</button>
+      <button class="button quiet" data-remove-race type="button">Remove race</button>
+      <a class="button secondary" data-release-race hidden>Release results</a>
+      <a class="button quiet danger" data-delete-race hidden>Delete race</a>
+    </div>
+  </fieldset>
+</template>
+
+<template id="setup-candidate-template">
+  <fieldset>
+    <legend>Candidate</legend>
+    <div class="form-grid">
+      <label class="field">
+        <span>Full name</span>
+        <input data-field="full_name" required />
+      </label>
+      <label class="field">
+        <span>Party affiliation</span>
+        <input data-field="party_affiliation" />
+      </label>
+      <label class="field">
+        <span>Biography</span>
+        <textarea data-field="biography" rows="3"></textarea>
+      </label>
+      <label class="field">
+        <span>Platform summary</span>
+        <textarea data-field="platform_summary" rows="3"></textarea>
+      </label>
+    </div>
+    <p data-setup-error class="field-error" hidden></p>
+    <div class="actions">
+      <button class="button quiet" data-remove-candidate type="button">Remove candidate</button>
+      <a class="button quiet danger" data-delete-candidate hidden>Delete candidate</a>
+    </div>
+  </fieldset>
+</template>
+
+{{ races_list|json_script:"initial-races-data" }}
+{{ constituency_choices|json_script:"constituency-choices-data" }}
+{{ errors|json_script:"form-errors-data" }}
+{{ is_frozen|json_script:"election-frozen-data" }}
+{{ can_release_races|json_script:"can-release-races-data" }}
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+"use strict";
+(() => {
+  const form = document.getElementById("election-setup-form");
+  if (!form) return;
+
+  const initialRaces = JSON.parse(document.getElementById("initial-races-data").textContent || "[]");
+  const constituencies = JSON.parse(document.getElementById("constituency-choices-data").textContent || "[]");
+  const errors = JSON.parse(document.getElementById("form-errors-data").textContent || "{}");
+  const isFrozen = JSON.parse(document.getElementById("election-frozen-data").textContent || "false");
+  const canReleaseRaces = JSON.parse(document.getElementById("can-release-races-data").textContent || "false");
+
+  const racesContainer = document.getElementById("races-container");
+  const precinctChoices = document.getElementById("precinct-choices");
+  const geographyFilter = document.getElementById("geography-filter");
+  const precinctCount = document.getElementById("precinct-count");
+  const noGeography = document.getElementById("no-geography");
+  const racesInput = document.getElementById("id_races");
+  const addRaceBtn = document.getElementById("add-race-btn");
+  const formError = document.getElementById("setup-form-error");
+
+  const cloneTemplate = (id) => document.getElementById(id).content.firstElementChild.cloneNode(true);
+
+  const precinctLabels = new Map();
+  for (const input of precinctChoices.querySelectorAll('input[name="precinct_ids"]')) {
+    precinctLabels.set(String(input.value), input.dataset.precinctLabel || `Precinct ${input.value}`);
+  }
+
+  function makePrecinctChoice(id, label, checked) {
+    const row = cloneTemplate("precinct-choice-template");
+    const input = row.querySelector("input");
+    input.value = String(id);
+    input.checked = Boolean(checked);
+    input.disabled = isFrozen;
+    row.querySelector("span").textContent = label || `Precinct ${id}`;
+    return row;
+  }
+
+  function syncPrecincts() {
+    const selected = new Set(
+      [...precinctChoices.querySelectorAll('input[name="precinct_ids"]:checked')].map((el) => String(el.value))
+    );
+    precinctCount.textContent = `${selected.size} selected`;
+
+    for (const raceRow of racesContainer.children) {
+      let hasOutside = false;
+      for (const input of raceRow.querySelectorAll("[data-race-precincts] input")) {
+        const pid = String(input.value);
+        const eligible = selected.has(pid) && precinctLabels.has(pid);
+        const invalid = input.checked && !eligible;
+        hasOutside = hasOutside || invalid;
+        const label = input.closest("label");
+        label.hidden = !eligible && !input.checked;
+        const baseName = precinctLabels.get(pid) || `Precinct ${pid}`;
+        label.querySelector("span").textContent = invalid
+          ? `${baseName} · Unavailable for this race`
+          : baseName;
+      }
+      const warning = raceRow.querySelector("[data-precinct-warning]");
+      warning.textContent = hasOutside
+        ? "Update this race’s precincts or restore its participating precinct above."
+        : "";
+      warning.hidden = !hasOutside;
+    }
+    return selected;
+  }
+
+  function bindErrorsAndValues(root, values, path) {
+    const messages = [];
+    if (path) {
+      const prefix = `${path}.`;
+      for (const [key, msg] of Object.entries(errors)) {
+        if (!key.startsWith(prefix)) continue;
+        const field = key.slice(prefix.length);
+        if (field.includes(".")) continue;
+        messages.push(msg);
+        const control = root.querySelector(`[data-field="${field}"]`);
+        if (control) control.setAttribute("aria-invalid", "true");
+      }
+    }
+    for (const control of root.querySelectorAll("[data-field]")) {
+      const val = values[control.dataset.field];
+      control.value = val ?? "";
+    }
+    const errBox = root.querySelector("[data-setup-error]");
+    errBox.textContent = messages.join(" ");
+    errBox.hidden = messages.length === 0;
+  }
+
+  function appendCandidate(raceRow, cand = {}, path = "", focus = false) {
+    const row = cloneTemplate("setup-candidate-template");
+    const existingId = cand.existing_candidate_id || "";
+    if (existingId) {
+      row.dataset.savedCandidate = existingId;
+      row.querySelector("[data-remove-candidate]").hidden = true;
+      const delLink = row.querySelector("[data-delete-candidate]");
+      delLink.href = `/elections/delete?kind=candidates&record_id=${encodeURIComponent(existingId)}`;
+      delLink.hidden = isFrozen;
+    }
+    if (isFrozen) {
+      row.querySelector("[data-remove-candidate]").hidden = true;
+    }
+    bindErrorsAndValues(row, cand, path);
+    if (isFrozen) {
+      for (const el of row.querySelectorAll("input, textarea")) el.disabled = true;
+    }
+    row.querySelector("[data-remove-candidate]").addEventListener("click", () => {
+      row.remove();
+      raceRow.querySelector("[data-add-candidate]").focus();
+    });
+    raceRow.querySelector("[data-candidates]").appendChild(row);
+    if (focus) row.querySelector("input").focus();
+  }
+
+  function appendRace(entry = {}, index = -1, focus = false) {
+    const row = cloneTemplate("setup-race-template");
+    const path = index >= 0 ? `races.${index}` : "";
+    const existingId = entry.existing_race_id || "";
+    const values = entry.race || entry || {};
+    const candidates = entry.candidates || [];
+
+    const constituencySelect = row.querySelector('[data-field="constituency_id"]');
+    constituencySelect.add(new Option("Select a constituency", ""));
+    for (const [cid, label] of constituencies) {
+      constituencySelect.add(new Option(label, String(cid)));
+    }
+    if (
+      values.constituency_id &&
+      ![...constituencySelect.options].some((o) => o.value === String(values.constituency_id))
+    ) {
+      constituencySelect.add(new Option("Unavailable constituency", String(values.constituency_id)));
+    }
+
+    bindErrorsAndValues(row, values, path);
+
+    const titleInput = row.querySelector('[data-field="race_title"]');
+    const updateTitle = () => {
+      const title = titleInput.value.trim() || "New race";
+      row.querySelector("[data-race-title]").textContent = title;
+      row.querySelector("[data-race-precinct-title]").textContent = `Precincts voting in ${title}`;
+    };
+    updateTitle();
+    titleInput.addEventListener("input", updateTitle);
+
+    if (existingId) {
+      row.dataset.savedRace = existingId;
+      constituencySelect.disabled = true;
+      for (const req of row.querySelectorAll("[required]")) req.required = false;
+      row.querySelector("[data-remove-race]").hidden = true;
+      const relLink = row.querySelector("[data-release-race]");
+      relLink.href = `/elections/races/release?race_id=${encodeURIComponent(existingId)}`;
+      relLink.hidden = !canReleaseRaces;
+      const delLink = row.querySelector("[data-delete-race]");
+      delLink.href = `/elections/delete?kind=races&record_id=${encodeURIComponent(existingId)}`;
+      delLink.hidden = isFrozen;
+    }
+
+    if (isFrozen) {
+      for (const el of row.querySelectorAll("input, select")) el.disabled = true;
+      row.querySelector("[data-add-candidate]").hidden = true;
+      row.querySelector("[data-remove-race]").hidden = true;
+    }
+
+    const picked = new Set((values.precinct_ids || []).map(String));
+    const racePrecincts = row.querySelector("[data-race-precincts]");
+    for (const pid of new Set([...precinctLabels.keys(), ...picked])) {
+      racePrecincts.appendChild(makePrecinctChoice(pid, precinctLabels.get(pid), picked.has(pid)));
+    }
+
+    candidates.forEach((cand, cIdx) => {
+      appendCandidate(row, cand, path ? `${path}.candidates.${cIdx}` : "");
+    });
+
+    row.querySelector("[data-add-candidate]").addEventListener("click", () => {
+      appendCandidate(row, {}, "", true);
+    });
+    row.querySelector("[data-remove-race]").addEventListener("click", () => {
+      row.remove();
+      if (addRaceBtn) addRaceBtn.focus();
+    });
+
+    racesContainer.appendChild(row);
+    syncPrecincts();
+    if (focus) titleInput.focus();
+  }
+
+  geographyFilter.addEventListener("input", () => {
+    const query = geographyFilter.value.trim().toLowerCase();
+    let anyVisible = false;
+    for (const group of precinctChoices.querySelectorAll("[data-precinct-group]")) {
+      const match = group.querySelector("legend").textContent.toLowerCase().includes(query);
+      group.hidden = !match;
+      if (match) anyVisible = true;
+    }
+    noGeography.hidden = anyVisible || precinctChoices.querySelectorAll("[data-precinct-group]").length === 0;
+  });
+
+  form.addEventListener("change", (event) => {
+    if (event.target.matches('input[type="checkbox"]')) {
+      syncPrecincts();
+    }
+  });
+
+  if (addRaceBtn) {
+    addRaceBtn.addEventListener("click", () => appendRace({}, -1, true));
+  }
+
+  form.addEventListener("submit", (event) => {
+    if (isFrozen) {
+      event.preventDefault();
+      return;
+    }
+    const selected = syncPrecincts();
+    let problem = selected.size ? "" : "Select at least one participating precinct.";
+    const entries = [];
+
+    for (const row of racesContainer.children) {
+      const existingRaceId = row.dataset.savedRace || "";
+      const raceObj = {};
+      for (const control of row.querySelectorAll(".form-grid [data-field]")) {
+        const key = control.dataset.field;
+        const val = control.value;
+        if (existingRaceId && val === "" && (key === "constituency_id" || key === "office_name" || key === "term_length")) {
+          raceObj[key] = null;
+        } else {
+          raceObj[key] = val;
+        }
+      }
+      raceObj.precinct_ids = [...row.querySelectorAll("[data-race-precincts] input:checked")].map((i) => i.value);
+
+      const outside = raceObj.precinct_ids.some((id) => !selected.has(id) || !precinctLabels.has(id));
+      if (!problem && (outside || !raceObj.precinct_ids.length)) {
+        problem = `Check the participating precincts for ${raceObj.race_title || "this race"}.`;
+      }
+
+      const candidates = [];
+      for (const candRow of row.querySelectorAll("[data-candidates] > fieldset")) {
+        const candObj = {};
+        for (const control of candRow.querySelectorAll("[data-field]")) {
+          candObj[control.dataset.field] = control.value;
+        }
+        if (candRow.dataset.savedCandidate) {
+          candObj.existing_candidate_id = candRow.dataset.savedCandidate;
+        }
+        candidates.push(candObj);
+      }
+
+      entries.push({
+        ...(existingRaceId ? { existing_race_id: existingRaceId } : {}),
+        race: raceObj,
+        candidates,
+      });
+    }
+
+    racesInput.value = JSON.stringify(entries);
+    formError.textContent = problem;
+    if (problem) {
+      event.preventDefault();
+      formError.focus();
+    }
+  });
+
+  initialRaces.forEach((entry, idx) => appendRace(entry, idx));
+  syncPrecincts();
+})();
+</script>
+{% endblock %}

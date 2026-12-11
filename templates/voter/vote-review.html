@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+
+{% block title %}Review your ballot{% endblock %}
+
+{% block content %}
+<div class="ballot-review">
+  <header class="page-heading">
+    <div class="back">
+      <a class="back-link" href="/vote">← Ballot overview</a>
+    </div>
+    <div class="heading-line">
+      <div>
+        <h1>Review your ballot</h1>
+        <p>{{ review.election_name }} · {{ review.precinct_name }}</p>
+      </div>
+    </div>
+  </header>
+
+  <ol class="steps" aria-label="Ballot progress">
+    <li><span>1</span>Mark ballot</li>
+    <li aria-current="step"><span>2</span>Review choices</li>
+    <li><span>3</span>Vote recorded</li>
+  </ol>
+
+  <section class="panel">
+    <header class="panel-head">
+      <div>
+        <h2>Your selections</h2>
+      </div>
+      <button class="button quiet" type="button" onclick="window.print()">Print summary</button>
+    </header>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Race and selection">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Race</th>
+            <th scope="col">Selection</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in review.choices %}
+          <tr>
+            <td><strong>{{ item.race }}</strong></td>
+            <td>
+              {{ item.choice }}
+              {% if item.party_affiliation %}
+              <span class="pill">{{ item.party_affiliation }}</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <p>Check your choices carefully. You can cast only once, and your vote cannot be changed.</p>
+
+  <div class="actions">
+    <form action="/vote/cast" method="post">
+      {% csrf_token %}
+      <input type="hidden" name="election_id" value="{{ review.election_id }}" />
+      {% for field_name, field_value in review.fields.items %}
+      <input type="hidden" name="{{ field_name }}" value="{{ field_value }}" />
+      {% endfor %}
+      <button class="button primary" type="submit">Confirm and cast ballot</button>
+    </form>
+
+    <form action="/vote/review" method="post">
+      {% csrf_token %}
+      <input type="hidden" name="election_id" value="{{ review.election_id }}" />
+      <input type="hidden" name="change_choices" value="1" />
+      {% for field_name, field_value in review.fields.items %}
+      <input type="hidden" name="{{ field_name }}" value="{{ field_value }}" />
+      {% endfor %}
+      <button class="button secondary" type="submit">Change choices</button>
+    </form>
+  </div>
+
+  <aside class="notice">
+    <div>
+      <strong>Submitting is final</strong>
+      <p>Review your selections before casting your one ballot for this election.</p>
+    </div>
+  </aside>
+</div>
+{% endblock %}

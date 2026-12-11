@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+
+{% block title %}{% if section == "account" %}Change account details{% elif section == "address" %}Change address{% else %}Change password{% endif %}{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <div class="back">
+    <a class="back-link" href="/account_settings">← Back to My profile</a>
+  </div>
+  <h1>
+    {% if section == "account" %}Change account details{% elif section == "address" %}Change address{% else %}Change password{% endif %}
+  </h1>
+</header>
+<section class="panel">
+  <form action="/users/update" method="post">
+    {% csrf_token %}
+    <input name="section" type="hidden" value="{{ section }}" />
+
+    {% if section == "account" %}
+    <h2>Current account details</h2>
+    <dl class="facts">
+      <div><dt>Full name</dt><dd>{{ account.name|default:"Not provided" }}</dd></div>
+      <div><dt>Date of birth</dt><dd>{% if account.dob %}{{ account.dob|date:"Y-m-d" }}{% else %}Not provided{% endif %}</dd></div>
+      <div><dt>Email</dt><dd>{{ account.email|default:"Not provided" }}</dd></div>
+      <div><dt>Phone</dt><dd>{{ account.phone|default:"Not provided" }}</dd></div>
+      <div><dt>Phone carrier</dt><dd>{{ carrier_display|default:"Not provided" }}</dd></div>
+    </dl>
+    <fieldset class="form-grid">
+      <legend>Edit account details</legend>
+      <label class="field">
+        <span>Email</span>
+        <input name="email" type="email" value="{{ email_value }}" autocomplete="email" required {% if errors.email %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Phone</span>
+        <input name="phone" type="tel" value="{{ phone_value }}" autocomplete="tel" {% if errors.phone %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Phone carrier</span>
+        <select name="carrier" {% if errors.carrier %}aria-invalid="true"{% endif %}>
+          {% for value, label in carriers %}
+          <option value="{{ value }}" {% if carrier_value == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </fieldset>
+    <div class="profile-password-fields">
+      <label class="field">
+        <span>Current password</span>
+        <input name="password" type="password" autocomplete="current-password" required {% if errors.password %}aria-invalid="true"{% endif %} />
+      </label>
+    </div>
+
+    {% elif section == "address" %}
+    <h2>Current address</h2>
+    <p>{% if address and address.street %}{{ address.street }}{% else %}No address on file{% endif %}</p>
+    <p>{% if address and address.zip_code %}{{ address.zip_code }}{% if address.zip_plus4 %}-{{ address.zip_plus4 }}{% endif %}{% endif %}</p>
+    <fieldset class="form-grid">
+      <legend>New address</legend>
+      <label class="field">
+        <span>New street address</span>
+        <input name="address" type="text" value="{{ address_value }}" autocomplete="street-address" required {% if errors.address %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>New ZIP code</span>
+        <input name="zip_code" type="text" value="{{ zip_value }}" pattern="[0-9]{5}" inputmode="numeric" required {% if errors.zip_code %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>New ZIP+4 extension (optional)</span>
+        <input name="zip_plus4" type="text" value="{{ zip_plus4_value }}" pattern="[0-9]{4}" inputmode="numeric" maxlength="4" {% if errors.zip_plus4 %}aria-invalid="true"{% endif %} />
+      </label>
+    </fieldset>
+    <div class="profile-password-fields">
+      <label class="field">
+        <span>Current password</span>
+        <input name="password" type="password" autocomplete="current-password" required {% if errors.password %}aria-invalid="true"{% endif %} />
+      </label>
+    </div>
+
+    {% else %}
+    <div class="profile-password-fields">
+      <label class="field">
+        <span>Current password</span>
+        <input name="password" type="password" autocomplete="current-password" required {% if errors.password %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>New password</span>
+        <input name="new_password" type="password" minlength="7" autocomplete="new-password" required {% if errors.new_password %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Confirm new password</span>
+        <input name="confirm_password" type="password" minlength="7" autocomplete="new-password" required {% if errors.new_password %}aria-invalid="true"{% endif %} />
+      </label>
+    </div>
+    {% endif %}
+
+    <div class="actions">
+      <button class="button primary" type="submit">Save changes</button>
+      <a class="button secondary" href="/account_settings">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

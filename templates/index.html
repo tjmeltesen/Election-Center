@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}Elections Center{% endblock %}
+
+{% block content %}
+<section class="landing-hero" aria-label="Elections Center">
+  <div class="landing-copy">
+    <h1>Elections Center</h1>
+    <div class="landing-questions">
+      <details>
+        <summary>How do I get a ballot?</summary>
+        <p>
+          Create a voter profile and wait for approval. Once voting opens, log in
+          and open My ballot.
+        </p>
+      </details>
+      <details>
+        <summary>What will be on my ballot?</summary>
+        <p>
+          You’ll see the races for the polling precinct assigned to your primary
+          address.
+        </p>
+      </details>
+    </div>
+  </div>
+  <div class="landing-art" aria-hidden="true">
+    <div class="landing-illustration">
+      <span class="landing-ballot-paper"><i></i><i></i><i></i></span>
+      <span class="landing-ballot-top"></span>
+      <span class="landing-ballot-box"></span>
+    </div>
+  </div>
+</section>
+{% endblock %}

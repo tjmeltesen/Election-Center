@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+
+{% block title %}{{ ballot.election_name }}{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <div class="back">
+    <a class="back-link" href="/vote">← Ballot overview</a>
+  </div>
+  <div class="heading-line">
+    <div>
+      <h1>{{ ballot.election_name }}</h1>
+      <p>{{ ballot.precinct_name }} · Choose one candidate or abstain in each race.</p>
+    </div>
+  </div>
+</header>
+
+<ol class="steps" aria-label="Ballot progress">
+  <li aria-current="step"><span>1</span>Mark ballot</li>
+  <li><span>2</span>Review choices</li>
+  <li><span>3</span>Vote recorded</li>
+</ol>
+
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>Official ballot</h2>
+      <p>Make a selection for every race before reviewing your ballot.</p>
+    </div>
+  </header>
+  <form action="/vote/review" method="post">
+    {% csrf_token %}
+    <input type="hidden" name="election_id" value="{{ ballot.election_id }}" />
+    {% for race in ballot.races %}
+    <fieldset>
+      <legend>{{ forloop.counter }}. {{ race.name }}</legend>
+      <div class="choices">
+        {% for candidate in race.candidates %}
+        <div class="candidate-choice">
+          <label class="choice">
+            <input
+              type="radio"
+              name="race_{{ race.race_id }}"
+              value="{{ candidate.candidate_id }}"
+              required
+              {% if candidate.selected %}checked{% endif %}
+            />
+            <span>
+              <span>{{ candidate.name }}</span>
+              {% if candidate.party_affiliation %}
+              <small class="candidate-party">{{ candidate.party_affiliation }}</small>
+              {% endif %}
+            </span>
+          </label>
+          <button
+            class="button secondary"
+            type="button"
+            data-candidate-profile
+            data-candidate-name="{{ candidate.name }}"
+            data-candidate-race="{{ race.name }}"
+            data-candidate-party="{{ candidate.party_affiliation|default:'Not provided' }}"
+            data-candidate-bio="{{ candidate.biography|default:'Not provided' }}"
+            data-candidate-platform="{{ candidate.platform_summary|default:'Not provided' }}"
+            aria-label="View profile for {{ candidate.name }}"
+          >
+            View profile
+          </button>
+        </div>
+        {% endfor %}
+        <div class="candidate-choice">
+          <label class="choice">
+            <input
+              type="radio"
+              name="race_{{ race.race_id }}"
+              value="abstain"
+              required
+              {% if race.abstain_selected %}checked{% endif %}
+            />
+            <span>
+              <span>Leave this race blank (abstain)</span>
+            </span>
+          </label>
+        </div>
+      </div>
+    </fieldset>
+    {% endfor %}
+    <div class="actions">
+      <button class="button primary" type="submit">Review ballot</button>
+      <a class="button secondary" href="/vote">Cancel</a>
+    </div>
+  </form>
+</section>
+
+<dialog id="candidate-profile" aria-labelledby="candidate-profile-name">
+  <h2 id="candidate-profile-name"></h2>
+  <p data-profile-race></p>
+  <dl class="facts">
+    <div>
+      <dt>Party affiliation</dt>
+      <dd data-profile-party></dd>
+    </div>
+    <div>
+      <dt>Biography</dt>
+      <dd data-profile-bio></dd>
+    </div>
+    <div>
+      <dt>Platform</dt>
+      <dd data-profile-platform></dd>
+    </div>
+  </dl>
+  <form method="dialog" class="actions">
+    <button class="button secondary" type="submit" autofocus>Close</button>
+  </form>
+</dialog>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  (() => {
+    const dialog = document.getElementById("candidate-profile");
+    if (!dialog) return;
+    const nameEl = document.getElementById("candidate-profile-name");
+    const raceEl = dialog.querySelector("[data-profile-race]");
+    const partyEl = dialog.querySelector("[data-profile-party]");
+    const bioEl = dialog.querySelector("[data-profile-bio]");
+    const platformEl = dialog.querySelector("[data-profile-platform]");
+    document.querySelectorAll("[data-candidate-profile]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        nameEl.textContent = btn.dataset.candidateName || "";
+        raceEl.textContent = btn.dataset.candidateRace || "";
+        partyEl.textContent = btn.dataset.candidateParty || "Not provided";
+        bioEl.textContent = btn.dataset.candidateBio || "Not provided";
+        platformEl.textContent = btn.dataset.candidatePlatform || "Not provided";
+        dialog.showModal();
+      });
+    });
+  })();
+</script>
+{% endblock %}

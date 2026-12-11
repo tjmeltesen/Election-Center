@@ -1,0 +1,229 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Geography{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/geography.css' %}" />
+{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <div class="heading-line">
+    <div>
+      <h1>Geography</h1>
+      <p>Manage natural geography, electoral constituencies, and precinct setup.</p>
+    </div>
+    <a class="button primary" href="{{ add_url }}">{{ add_label }}</a>
+  </div>
+</header>
+
+{% if level == "precinct" and unassigned_voters is not None %}
+<aside class="notice" role="status">
+  <div>
+    <strong>Voter precinct assignment</strong>
+    <p>{{ unassigned_voters }} voter{{ unassigned_voters|pluralize }} ha{{ unassigned_voters|pluralize:"s,ve" }} no assigned precinct.</p>
+  </div>
+</aside>
+{% endif %}
+
+<nav class="tabs" aria-label="Geography level">
+  {% for tab_key, tab_label in level_tabs %}
+  <a href="/geography?level={{ tab_key }}"{% if tab_key == level %} aria-current="page"{% endif %}>{{ tab_label }}</a>
+  {% endfor %}
+</nav>
+
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>{{ level_plural|capfirst }}</h2>
+    </div>
+    <label class="choice">
+      <input type="checkbox" name="warnings_only" value="1" data-warnings-only{% if warnings_only %} checked{% endif %} form="geography-filter-form" />
+      <span>Warnings only</span>
+    </label>
+  </header>
+
+  <form id="geography-filter-form" action="/geography" method="get" data-geography-filter>
+    <input type="hidden" name="level" value="{{ level }}" />
+    {% if parent_level %}
+    <div class="form-grid">
+      <label class="field">
+        <span>Parent {{ parent_level }}</span>
+        <select name="{{ filter_param }}">
+          <option value="">All</option>
+          {% for pid, plabel in parent_choices %}
+          <option value="{{ pid }}"{% if pid|stringformat:"s" == active_parent_id %} selected{% endif %}>{{ plabel }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="actions">
+      <button class="button primary" type="submit">Apply filters</button>
+      <a class="button secondary" href="/geography?level={{ level }}">Cancel</a>
+    </div>
+    {% endif %}
+  </form>
+
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Geographic records">
+    <table data-table="records">
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">{{ parent_label }}</th>
+          {% if level == "precinct" %}
+          <th scope="col">Constituency</th>
+          <th scope="col">Polling location</th>
+          <th scope="col">Poll manager</th>
+          {% endif %}
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr data-has-warning="{% if row.has_warning %}1{% else %}0{% endif %}"{% if warnings_only and not row.has_warning %} hidden{% endif %}>
+          <td>
+            <label class="field">
+              <input name="name" value="{{ row.name }}" required maxlength="255" form="geography-edit-{{ level }}-{{ row.id }}" aria-label="{{ level|capfirst }} name for {{ row.name }}" />
+            </label>
+          </td>
+          <td>
+            {% if level == "state" %}
+            <label class="field">
+              <input name="code" value="{{ row.code }}" required minlength="2" maxlength="2" pattern="[A-Za-z]{2}" title="Enter a two-letter state code, like IA" form="geography-edit-{{ level }}-{{ row.id }}" aria-label="State code for {{ row.name }}" />
+            </label>
+            {% else %}
+            <label class="field">
+              <select name="parent_id" required form="geography-edit-{{ level }}-{{ row.id }}" aria-label="{{ parent_label }} for {{ row.name }}"{% if level == "precinct" %} data-city-select{% endif %}>
+                {% for pid, plabel in parent_choices %}
+                <option value="{{ pid }}"{% if pid|stringformat:"s" == row.parent_id %} selected{% endif %}>{{ plabel }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            {% endif %}
+          </td>
+          {% if level == "precinct" %}
+          <td>
+            <label class="field">
+              <select name="constituency_id" form="geography-edit-{{ level }}-{{ row.id }}" aria-label="Constituency for {{ row.name }}" data-constituency-select>
+                <option value="">Not mapped</option>
+                {% for opt in row.constituency_options %}
+                <option value="{{ opt.id }}"{% if opt.id|stringformat:"s" == row.constituency_id %} selected{% endif %}>{{ opt.name }}</option>
+                {% endfor %}
+              </select>
+            </label>
+          </td>
+          <td><span>{{ row.polling_location|default:"Not set" }}</span></td>
+          <td>
+            {% if row.manager_names %}
+            <span class="pill">{{ row.manager_names|join:", " }}</span>
+            {% else %}
+            <span class="pill amber">Unassigned</span>
+            {% endif %}
+          </td>
+          {% endif %}
+          <td>
+            <form id="geography-edit-{{ level }}-{{ row.id }}" action="/geography/edit" method="post" data-inline-edit>
+              {% csrf_token %}
+              <input type="hidden" name="level" value="{{ level }}" />
+              <input type="hidden" name="unit_id" value="{{ row.id }}" />
+              <div class="actions">
+                <button class="button primary" type="submit" data-save>Save</button>
+                <button class="button secondary" type="reset" data-cancel>Cancel</button>
+                {% for link_label, link_href in row.links %}
+                <a class="button secondary" href="{{ link_href }}">{{ link_label }}</a>
+                {% endfor %}
+                <a class="button quiet" href="/geography/edit?level={{ level }}&unit_id={{ row.id }}">Edit</a>
+                <a class="button quiet" href="/geography/delete?level={{ level }}&unit_id={{ row.id }}">Delete</a>
+                <span class="actions">
+                  {% for pill in row.pills %}
+                  <span class="pill{% if pill.amber %} amber{% endif %}">{{ pill.label }}</span>
+                  {% endfor %}
+                </span>
+              </div>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="empty" data-empty="records"{% if has_visible_rows %} hidden{% endif %}>No records to show.</p>
+  </div>
+</section>
+
+{% if level == "precinct" %}
+{{ constituencies_by_city|json_script:"constituencies-by-city" }}
+{% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(() => {
+  const constDataEl = document.getElementById("constituencies-by-city");
+  const constMap = constDataEl ? JSON.parse(constDataEl.textContent) : {};
+
+  function populateConstituencies(selectEl, cityId, selectedVal) {
+    if (!selectEl) return;
+    const items = constMap[String(cityId)] || [];
+    selectEl.replaceChildren(new Option("Not mapped", ""));
+    for (const item of items) {
+      selectEl.append(new Option(item.name, String(item.id)));
+    }
+    selectEl.value = [...selectEl.options].some((o) => o.value === selectedVal) ? selectedVal : "";
+  }
+
+  for (const form of document.querySelectorAll("form[data-inline-edit]")) {
+    const controls = [...document.querySelectorAll(`[form="${form.id}"]`)];
+    const saveBtn = form.querySelector("[data-save]");
+    const cancelBtn = form.querySelector("[data-cancel]");
+    const initial = new Map(controls.map((el) => [el, el.value]));
+    const citySelect = controls.find((el) => el.hasAttribute("data-city-select"));
+    const constSelect = controls.find((el) => el.hasAttribute("data-constituency-select"));
+
+    const syncDirty = () => {
+      const dirty = controls.some((el) => el.value !== initial.get(el));
+      if (saveBtn) saveBtn.hidden = !dirty;
+      if (cancelBtn) cancelBtn.hidden = !dirty;
+    };
+
+    syncDirty();
+    for (const el of controls) {
+      el.addEventListener(el.tagName === "SELECT" ? "change" : "input", () => {
+        if (el === citySelect && constSelect) {
+          populateConstituencies(constSelect, citySelect.value, "");
+        }
+        syncDirty();
+      });
+    }
+    form.addEventListener("reset", (event) => {
+      event.preventDefault();
+      for (const el of controls) el.value = initial.get(el);
+      if (citySelect && constSelect) {
+        populateConstituencies(constSelect, initial.get(citySelect), initial.get(constSelect));
+      }
+      syncDirty();
+    });
+  }
+
+  const warningsBox = document.querySelector("[data-warnings-only]");
+  const emptyMsg = document.querySelector('[data-empty="records"]');
+  const tbody = document.querySelector('[data-table="records"] tbody');
+  if (warningsBox && tbody) {
+    const applyWarningsFilter = () => {
+      const only = warningsBox.checked;
+      let visibleCount = 0;
+      for (const row of tbody.querySelectorAll("tr")) {
+        const hasWarning = Boolean(row.querySelector(".pill.amber"));
+        row.hidden = only && !hasWarning;
+        if (!row.hidden) visibleCount += 1;
+      }
+      if (emptyMsg) {
+        emptyMsg.textContent = only ? "No records with warnings to show." : "No records to show.";
+        emptyMsg.hidden = visibleCount > 0;
+      }
+    };
+    warningsBox.addEventListener("change", applyWarningsFilter);
+  }
+})();
+</script>
+{% endblock %}

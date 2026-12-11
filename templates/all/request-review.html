@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+
+{% block title %}Review voter profile{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <div class="back">
+    <a class="back-link" href="/users?status=Pending">← User accounts</a>
+  </div>
+  <div class="heading-line">
+    <div>
+      <h1>{% if applicant %}{{ applicant.name }}{% else %}Review voter profile{% endif %}</h1>
+    </div>
+  </div>
+</header>
+
+{% if profile_request and applicant %}
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>Application details</h2>
+    </div>
+    <span class="pill amber"><i></i>Pending</span>
+  </header>
+  <dl class="facts">
+    <div><dt>Email</dt><dd>{{ applicant.email }}</dd></div>
+    <div><dt>Phone</dt><dd>{{ applicant.phone|default:"Not provided" }}</dd></div>
+    <div><dt>Date of birth</dt><dd>{% if applicant.dob %}{{ applicant.dob|date:"Y-m-d" }}{% else %}Not provided{% endif %}</dd></div>
+    <div><dt>Address</dt><dd>{% if address %}{{ address.street }}{% else %}Not provided{% endif %}</dd></div>
+    <div><dt>ZIP code</dt><dd>{% if address and address.zip_code %}{{ address.zip_code }}{% if address.zip_plus4 %}-{{ address.zip_plus4 }}{% endif %}{% else %}Not provided{% endif %}</dd></div>
+  </dl>
+</section>
+{% endif %}
+
+{% if decision_open and profile_request %}
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>Manual identity verification</h2>
+    </div>
+  </header>
+  <form action="/requests/decision" method="post">
+    {% csrf_token %}
+    <input name="request_id" type="hidden" value="{{ profile_request.request_id }}" />
+    <div class="form-grid">
+      {% for doc in documents %}
+      <section class="mini-card">
+        <h3>Document {{ doc.number }}</h3>
+        {% if doc.available %}
+          {% if doc.is_image %}
+          <img
+            src="/requests/document?request_id={{ profile_request.request_id }}&evidence_id={{ doc.evidence_id }}"
+            alt="Identification document {{ doc.number }}"
+            style="max-width: 100%; height: auto; border-radius: 0.25rem;"
+          />
+          {% else %}
+          <iframe
+            src="/requests/document?request_id={{ profile_request.request_id }}&evidence_id={{ doc.evidence_id }}"
+            title="Identification document {{ doc.number }}"
+            style="width: 100%; min-height: 18rem; border: 1px solid var(--border-light); border-radius: 0.25rem;"
+          ></iframe>
+          {% endif %}
+          <div class="actions">
+            <a
+              class="button secondary"
+              href="/requests/document?request_id={{ profile_request.request_id }}&evidence_id={{ doc.evidence_id }}"
+              target="_blank"
+              rel="noopener"
+            >Open evidence</a>
+          </div>
+        {% else %}
+        <p>Document is missing or unreadable.</p>
+        {% endif %}
+      </section>
+      {% endfor %}
+    </div>
+    <label class="field">
+      <span>Decision note</span>
+      <textarea name="notes" rows="3"></textarea>
+    </label>
+    <div class="actions">
+      <button class="button primary" type="submit" name="decision" value="Approve" {% if not can_approve %}disabled{% endif %}>Approve profile</button>
+      <button class="button danger" type="submit" name="decision" value="Deny">Deny profile</button>
+      <a class="button secondary" href="/users?status=Pending">Leave pending</a>
+    </div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

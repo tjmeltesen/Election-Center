@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{% if editing %}Edit{% else %}Add{% endif %} {{ level_label }}{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/geography.css' %}" />
+{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <div class="back">
+    <a class="back-link" href="{{ back_url }}">← Back to geography</a>
+  </div>
+  <div class="heading-line">
+    <div>
+      <h1>{% if editing %}Edit{% else %}Add{% endif %} {{ level_label|lower }}</h1>
+      <p>{% if editing %}Update this geographic record.{% else %}Create a new {{ level_label|lower }} record.{% endif %}</p>
+    </div>
+  </div>
+</header>
+
+{% if editing and dependency_note %}
+<aside class="notice" role="status">
+  <div>
+    <strong>Dependencies</strong>
+    <p>{{ dependency_note }}</p>
+  </div>
+</aside>
+{% endif %}
+
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>{{ level_label }} details</h2>
+    </div>
+  </header>
+  <form action="{% if editing %}/geography/edit{% else %}/geography/new{% endif %}" method="post">
+    {% csrf_token %}
+    <input type="hidden" name="level" value="{{ level }}" />
+    {% if editing %}
+    <input type="hidden" name="unit_id" value="{{ unit_id }}" />
+    {% endif %}
+    <div class="form-grid">
+      <label class="field">
+        <span>Name</span>
+        <input name="name" type="text" required maxlength="255" value="{{ values.name|default:'' }}"{% if errors.name %} aria-invalid="true"{% endif %} />
+      </label>
+
+      {% if level == "state" %}
+      <label class="field">
+        <span>State code</span>
+        <input name="code" type="text" required minlength="2" maxlength="2" pattern="[A-Za-z]{2}" title="Enter a two-letter state code, like IA" value="{{ values.code|default:'' }}"{% if errors.code %} aria-invalid="true"{% endif %} />
+      </label>
+      {% endif %}
+
+      {% if parent_level %}
+      <label class="field">
+        <span>{{ parent_level|capfirst }}</span>
+        <select name="parent_id" required{% if errors.parent_id %} aria-invalid="true"{% endif %}>
+          <option value="">Select an option</option>
+          {% for pid, plabel in parent_choices %}
+          <option value="{{ pid }}"{% if pid|stringformat:"s" == values.parent_id %} selected{% endif %}>{{ plabel }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% endif %}
+
+      {% if level == "precinct" %}
+      <label class="field">
+        <span>Constituency</span>
+        <select name="constituency_id"{% if errors.constituency_id %} aria-invalid="true"{% endif %}>
+          <option value="">Not mapped</option>
+          {% for opt in constituency_options %}
+          <option value="{{ opt.id }}"{% if opt.id|stringformat:"s" == values.constituency_id %} selected{% endif %}>{{ opt.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% endif %}
+    </div>
+
+    <div class="actions">
+      <button class="button primary" type="submit">Save record</button>
+      <a class="button secondary" href="{{ back_url }}">Cancel</a>
+      {% if editing %}
+      <a class="button quiet" href="{{ delete_url }}">Delete record</a>
+      {% endif %}
+    </div>
+  </form>
+</section>
+
+{% if level == "precinct" %}
+{{ constituencies_by_city|json_script:"constituencies-by-city" }}
+{% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+{% if level == "precinct" %}
+<script>
+(() => {
+  const dataEl = document.getElementById("constituencies-by-city");
+  const citySelect = document.querySelector('select[name="parent_id"]');
+  const constSelect = document.querySelector('select[name="constituency_id"]');
+  if (!dataEl || !citySelect || !constSelect) return;
+  const byCity = JSON.parse(dataEl.textContent);
+  citySelect.addEventListener("change", () => {
+    const selected = constSelect.value;
+    const items = byCity[String(citySelect.value)] || [];
+    constSelect.replaceChildren(new Option("Not mapped", ""));
+    for (const item of items) {
+      constSelect.append(new Option(item.name, String(item.id)));
+    }
+    constSelect.value = [...constSelect.options].some((o) => o.value === selected) ? selected : "";
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

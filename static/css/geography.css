@@ -1,9 +1,0 @@
-input[aria-invalid="true"],
-select[aria-invalid="true"] {
-  border: 2px solid var(--error);
-  background: var(--error-bg);
-}
-
-#creation-errors .error-prompt {
-  font-weight: 600;
-}

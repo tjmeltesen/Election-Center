@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+
+{% block title %}{{ target.name|default:"Manage account" }}{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <div class="back">
+    <a class="back-link" href="{{ back_url|default:'/users' }}">← User accounts</a>
+  </div>
+  <div class="heading-line">
+    <div>
+      <h1>{{ target.name|default:"Manage account" }}</h1>
+    </div>
+  </div>
+</header>
+
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>Account details</h2>
+    </div>
+    <span class="pill {{ status_pill }}"><i></i>{{ target.account_status }}</span>
+  </header>
+  <dl class="facts">
+    <div><dt>Email</dt><dd>{{ target.email }}</dd></div>
+    <div><dt>User ID</dt><dd>{{ target.user_id }}</dd></div>
+    <div><dt>Role</dt><dd>{{ target.role }}</dd></div>
+    <div><dt>Status</dt><dd>{{ target.account_status }}</dd></div>
+    {% if target.precinct %}
+    <div><dt>Precinct</dt><dd>{{ target.precinct.precinct_name }}</dd></div>
+    {% endif %}
+  </dl>
+</section>
+
+{% if editable %}
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>Role and account status</h2>
+    </div>
+  </header>
+  <form action="/users/account/role" method="post">
+    {% csrf_token %}
+    <input name="user_id" type="hidden" value="{{ target.user_id }}" />
+    <label class="field">
+      <span>Role</span>
+      <select name="role_name">
+        {% for r in assignable_roles %}
+        <option value="{{ r }}" {% if target.role == r %}selected{% endif %}>{{ r }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="actions">
+      <button class="button primary" type="submit">Save role</button>
+      <a class="button secondary" href="{{ back_url|default:'/users' }}">Cancel</a>
+    </div>
+  </form>
+  <form action="/users/account/status" method="post">
+    {% csrf_token %}
+    <input name="user_id" type="hidden" value="{{ target.user_id }}" />
+    <label class="field">
+      <span>Status</span>
+      <select name="account_status">
+        {% for s in editable_statuses %}
+        <option value="{{ s }}" {% if target.account_status == s %}selected{% endif %}>{{ s }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="actions">
+      <button class="button primary" type="submit">Save status</button>
+      <a class="button secondary" href="{{ back_url|default:'/users' }}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endif %}
+
+{% if can_assign_precincts %}
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>Poll Manager precinct assignment</h2>
+    </div>
+  </header>
+  <form action="/users/account/precinct" method="post">
+    {% csrf_token %}
+    <input name="user_id" type="hidden" value="{{ target.user_id }}" />
+    <label class="field">
+      <span>Assigned precinct</span>
+      <select name="precinct_id">
+        <option value="">No precinct</option>
+        {% for pid, label in precincts %}
+        <option value="{{ pid }}" {% if target.precinct_id == pid %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="actions">
+      <button class="button primary" type="submit">Save precinct</button>
+    </div>
+  </form>
+</section>
+{% endif %}
+
+{% if can_resend %}
+<section class="panel">
+  <header class="panel-head">
+    <div><h2>Temporary password</h2></div>
+  </header>
+  <form action="/users/account/resend" method="post">
+    {% csrf_token %}
+    <input name="user_id" type="hidden" value="{{ target.user_id }}" />
+    <div class="actions">
+      <button class="button primary" type="submit">Resend temporary password</button>
+      <a class="button secondary" href="{{ back_url|default:'/users' }}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

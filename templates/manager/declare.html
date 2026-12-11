@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+
+{% block title %}Precinct declarations{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  {% if detail or errors %}
+  <div class="back">
+    <a class="back-link" href="/results/declare">← Back to precinct declarations</a>
+  </div>
+  {% endif %}
+  <div class="heading-line">
+    <div>
+      {% if detail %}
+      <h1>{{ detail.precinct_name }} · {{ detail.election_name }}</h1>
+      <p>
+        {% if detail.declared_at_display %}
+        Declared {{ detail.declared_at_display }}
+        {% else %}
+        Polling ended {{ detail.end_date_display }}
+        {% endif %}
+      </p>
+      {% else %}
+      <h1>Precinct declarations</h1>
+      <p>
+        After polling closes, review your precinct's counts against the paper trail,
+        then declare the precinct.
+      </p>
+      {% endif %}
+    </div>
+    {% if detail %}
+      {% if detail.status == "Declared" %}
+      <span class="pill green">Declared</span>
+      {% else %}
+      <span class="pill amber">{{ detail.status }}</span>
+      {% endif %}
+    {% endif %}
+  </div>
+</header>
+
+{% if detail %}
+  {% if detail.races %}
+  <div class="preview-races">
+    {% for race in detail.races %}
+    <section class="panel">
+      <header class="panel-head">
+        <div>
+          <h2>{{ race.name }}</h2>
+        </div>
+      </header>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="{{ race.name }}">
+        {% if race.candidates %}
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Candidate</th>
+              <th scope="col">Precinct votes</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for candidate in race.candidates %}
+            <tr>
+              <td><strong>{{ candidate.name }}</strong></td>
+              <td>{{ candidate.vote_count }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div class="empty">
+          <p>No candidates in this race.</p>
+        </div>
+        {% endif %}
+      </div>
+    </section>
+    {% endfor %}
+  </div>
+  {% else %}
+  <section class="panel">
+    <div class="empty">
+      <p>No races were on this precinct's ballot.</p>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if detail.can_declare %}
+  <section class="panel">
+    <header class="panel-head">
+      <div>
+        <h2>Declare this precinct</h2>
+      </div>
+    </header>
+    <form action="/results/declare" method="post">
+      {% csrf_token %}
+      <input type="hidden" name="election_id" value="{{ detail.election_id }}" />
+      <input type="hidden" name="precinct_id" value="{{ detail.precinct_id }}" />
+      <label class="choice">
+        <input type="checkbox" name="confirmed" value="yes" required />
+        <span>
+          I have checked these counts against the precinct's paper trail.
+          A declaration cannot be undone.
+        </span>
+      </label>
+      <div class="actions">
+        <button class="button primary" type="submit">Declare precinct results</button>
+      </div>
+    </form>
+  </section>
+  {% endif %}
+{% elif precincts is not None %}
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>Your precincts</h2>
+    </div>
+  </header>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Precinct declarations">
+    {% if precincts %}
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Election</th>
+          <th scope="col">Precinct</th>
+          <th scope="col">Declaration</th>
+          <th scope="col">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in precincts %}
+        <tr>
+          <td>
+            <strong>{{ row.election_name }}</strong>
+            <small>Polling ends {{ row.end_date_display }}</small>
+          </td>
+          <td>{{ row.precinct_name }}</td>
+          <td>
+            {% if row.status == "Declared" %}
+            <span class="pill green">{{ row.status }}</span>
+            {% elif row.status == "Awaiting declaration" %}
+            <span class="pill amber">{{ row.status }}</span>
+            {% else %}
+            <span class="pill">{{ row.status }}</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if row.status == "Polling not closed" %}
+            <span>—</span>
+            {% else %}
+            <a
+              class="button secondary"
+              href="/results/declare?election_id={{ row.election_id }}&precinct_id={{ row.precinct_id }}"
+            >
+              {% if row.status == "Declared" %}View counts{% else %}Review and declare{% endif %}
+            </a>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty">
+      <h3>No precincts assigned</h3>
+      <p>No precincts are assigned to you in any election.</p>
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

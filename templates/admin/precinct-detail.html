@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ precinct.precinct_name }}{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/geography.css' %}" />
+{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <div class="back">
+    <a class="back-link" href="/geography?level=precinct">← Precincts</a>
+  </div>
+  <div class="heading-line">
+    <div>
+      <h1>{{ precinct.precinct_name }}</h1>
+      <p>{{ city_name }}</p>
+    </div>
+    <a class="button secondary" href="/geography/edit?level=precinct&unit_id={{ precinct.precinct_id }}">Edit precinct</a>
+  </div>
+</header>
+
+<section class="panel">
+  <header class="panel-head">
+    <div><h2>Precinct summary</h2></div>
+  </header>
+  <dl class="facts">
+    <div>
+      <dt>Constituency</dt>
+      <dd>{{ constituency_name|default:"Not mapped" }}</dd>
+    </div>
+    <div>
+      <dt>Voters</dt>
+      <dd>{{ voters }}</dd>
+    </div>
+    <div>
+      <dt>Managers</dt>
+      <dd>{{ managers|length }}</dd>
+    </div>
+    <div>
+      <dt>Elections</dt>
+      <dd>
+        {% for el, phase in elections %}{{ el.name }} ({{ phase }}){% if not forloop.last %}; {% endif %}{% empty %}None{% endfor %}
+      </dd>
+    </div>
+  </dl>
+</section>
+
+{% if frozen %}
+<aside class="notice" role="status">
+  <div>
+    <strong>Coverage locked</strong>
+    <p>Coverage and constituency assignments are locked while an election is in progress.</p>
+  </div>
+</aside>
+{% endif %}
+
+<section class="panel">
+  <header class="panel-head">
+    <div><h2>Polling location</h2></div>
+  </header>
+  <form action="/precincts/profile" method="post">
+    {% csrf_token %}
+    <input type="hidden" name="precinct_id" value="{{ precinct.precinct_id }}" />
+    <div class="form-grid">
+      <label class="field">
+        <span>Polling location address</span>
+        <input name="polling_location" type="text" required maxlength="255" value="{{ profile_values.polling_location }}"{% if errors.polling_location %} aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Office name</span>
+        <input name="office_name" type="text" required maxlength="255" value="{{ profile_values.office_name }}"{% if errors.office_name %} aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Office phone</span>
+        <input name="office_phone" type="tel" required value="{{ profile_values.office_phone }}"{% if errors.office_phone %} aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Office email</span>
+        <input name="office_email" type="email" required maxlength="255" value="{{ profile_values.office_email }}"{% if errors.office_email %} aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Office mailing address</span>
+        <input name="office_mailing_address" type="text" required maxlength="255" value="{{ profile_values.office_mailing_address }}"{% if errors.office_mailing_address %} aria-invalid="true"{% endif %} />
+      </label>
+    </div>
+    <div class="actions">
+      <button class="button primary" type="submit">Save office details</button>
+      <a class="button secondary" href="/geography?level=precinct">Cancel</a>
+    </div>
+  </form>
+</section>
+
+<section class="panel">
+  <header class="panel-head">
+    <div><h2>ZIP+4 coverage</h2></div>
+  </header>
+  <div class="table-wrap" role="region" tabindex="0" aria-label="ZIP+4 coverage ranges">
+    {% if coverage %}
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">ZIP</th>
+          <th scope="col">First</th>
+          <th scope="col">Last</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in coverage %}
+        <tr>
+          <td>{{ item.zip_code }}</td>
+          <td>{{ item.first }}</td>
+          <td>{{ item.last }}</td>
+          <td>
+            {% if not frozen %}
+            <form action="/precincts/coverage/remove" method="post">
+              {% csrf_token %}
+              <input type="hidden" name="precinct_id" value="{{ precinct.precinct_id }}" />
+              <input type="hidden" name="zip_start" value="{{ item.zip_code }}-{{ item.first }}" />
+              <input type="hidden" name="zip_end" value="{{ item.last }}" />
+              <button class="button quiet" type="submit">Remove</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">No ZIP+4 coverage ranges configured.</p>
+    {% endif %}
+  </div>
+  {% if not frozen %}
+  <form action="/precincts/coverage/add" method="post">
+    {% csrf_token %}
+    <input type="hidden" name="precinct_id" value="{{ precinct.precinct_id }}" />
+    <div class="form-grid">
+      <label class="field">
+        <span>ZIP+4 start</span>
+        <input name="zip_start" type="text" required value="{{ values.zip_start|default:'' }}"{% if errors.zip_start %} aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Range end (optional)</span>
+        <input name="zip_end" type="text" value="{{ values.zip_end|default:'' }}"{% if errors.zip_end %} aria-invalid="true"{% endif %} />
+      </label>
+    </div>
+    <div class="actions">
+      <button class="button primary" type="submit">Add coverage</button>
+      <a class="button secondary" href="/geography?level=precinct">Cancel</a>
+    </div>
+  </form>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <header class="panel-head">
+    <div><h2>Poll manager assignment</h2></div>
+  </header>
+  <div class="table-wrap" role="region" tabindex="0" aria-label="Assigned poll managers">
+    {% if managers %}
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Manager</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for manager_id, manager_name in managers %}
+        <tr>
+          <td>{{ manager_name }}</td>
+          <td>
+            <form action="/precincts/manager/unassign" method="post">
+              {% csrf_token %}
+              <input type="hidden" name="precinct_id" value="{{ precinct.precinct_id }}" />
+              <input type="hidden" name="manager_id" value="{{ manager_id }}" />
+              <button class="button quiet" type="submit">Remove</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">No Poll Managers assigned.</p>
+    {% endif %}
+  </div>
+  <form action="/precincts/manager/assign" method="post">
+    {% csrf_token %}
+    <input type="hidden" name="precinct_id" value="{{ precinct.precinct_id }}" />
+    <label class="field">
+      <span>Poll manager</span>
+      <select name="manager_id" required{% if errors.manager_id %} aria-invalid="true"{% endif %}>
+        <option value="">Select an option</option>
+        {% for mid, mlabel in manager_choices %}
+        <option value="{{ mid }}"{% if mid|stringformat:"s" == values.manager_id %} selected{% endif %}>{{ mlabel }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="actions">
+      <button class="button primary" type="submit">Assign manager</button>
+      <a class="button secondary" href="/geography?level=precinct">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

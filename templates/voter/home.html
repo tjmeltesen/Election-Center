@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+
+{% block title %}Overview{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <h1>Welcome, {{ request.user.name }}</h1>
+</header>
+
+<section class="panel">
+  <header class="panel-head">
+    <h2>My precinct</h2>
+  </header>
+  {% if precinct %}
+  <dl class="facts">
+    <div>
+      <dt>Precinct</dt>
+      <dd>{{ precinct.precinct_name }} ({{ precinct.city.city_name }})</dd>
+    </div>
+    {% if precinct.profile %}
+    <div>
+      <dt>Polling location</dt>
+      <dd>{{ precinct.profile.polling_location }}</dd>
+    </div>
+    <div>
+      <dt>Election office</dt>
+      <dd>{{ precinct.profile.office_name }}</dd>
+    </div>
+    {% endif %}
+  </dl>
+  {% else %}
+  <p><strong>No election precinct assigned</strong></p>
+  {% endif %}
+</section>
+
+{% if not in_progress and not upcoming %}
+<p class="panel" role="status">No elections at this time</p>
+{% endif %}
+
+{% if in_progress %}
+<section class="panel">
+  <header class="panel-head">
+    <h2 id="in-progress-title">Elections in progress</h2>
+  </header>
+  <div class="table-wrap" tabindex="0" role="region" aria-labelledby="in-progress-title">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Election</th>
+          <th scope="col">Opens</th>
+          <th scope="col">Closes</th>
+          <th scope="col">Your ballot</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for election in in_progress %}
+        <tr>
+          <td>{{ election.name }}</td>
+          <td>{{ election.start_date|date:"Y-m-d H:i" }} UTC</td>
+          <td>{{ election.end_date|date:"Y-m-d H:i" }} UTC</td>
+          <td>
+            {% if election.state == "Open" %}
+            <a class="button quiet" href="/vote/ballot?election_id={{ election.election_id }}">Open ballot</a>
+            {% elif election.state == "Voted" %}
+            <span class="pill green">Voted</span>
+            {% else %}
+            <span class="pill">{{ election.state }}</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+{% if upcoming %}
+<section class="panel">
+  <header class="panel-head">
+    <h2 id="upcoming-title">Upcoming elections</h2>
+  </header>
+  <div class="table-wrap" tabindex="0" role="region" aria-labelledby="upcoming-title">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Election</th>
+          <th scope="col">Opens</th>
+          <th scope="col">Closes</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for election in upcoming %}
+        <tr>
+          <td>{{ election.name }}</td>
+          <td>{{ election.start_date|date:"Y-m-d H:i" }} UTC</td>
+          <td>{{ election.end_date|date:"Y-m-d H:i" }} UTC</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

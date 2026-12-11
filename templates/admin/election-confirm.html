@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}{{ confirm_title }}{% endblock %}
+
+{% block content %}
+<section class="auth-card">
+  <h1>{{ confirm_title }}</h1>
+  {% if record_name %}
+  <p><strong>{{ record_name }}</strong></p>
+  {% endif %}
+
+  {% if facts %}
+  <dl class="facts">
+    {% for label, value in facts %}
+    <div>
+      <dt>{{ label }}</dt>
+      <dd>{{ value }}</dd>
+    </div>
+    {% endfor %}
+  </dl>
+  {% endif %}
+
+  {% if blocked %}
+  <aside class="notice error" role="alert">
+    <div>
+      <strong>Cannot proceed</strong>
+      <p>{{ blocked }}</p>
+    </div>
+  </aside>
+  <div class="actions">
+    <a class="button secondary" href="{{ back_url|default:'/elections' }}">Back</a>
+  </div>
+  {% else %}
+  {% if confirm_prompt %}
+  <p>{{ confirm_prompt }}</p>
+  {% endif %}
+  <form action="{{ action_url }}" method="post">
+    {% csrf_token %}
+    {% for field_name, field_value in hidden_fields.items %}
+    <input name="{{ field_name }}" type="hidden" value="{{ field_value }}" />
+    {% endfor %}
+    <div class="actions">
+      <button class="button primary" type="submit">{{ confirm_label|default:"Confirm" }}</button>
+      <a class="button secondary" href="{{ back_url|default:'/elections' }}">Cancel</a>
+    </div>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

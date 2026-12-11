@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block title %}Request a voter profile{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+  <div class="back">
+    <a class="back-link" href="/login_form.html">← Sign in</a>
+  </div>
+  <div class="heading-line">
+    <div>
+      <h1>Request a voter profile</h1>
+      <p>Register with your primary residence and two identification documents.</p>
+    </div>
+  </div>
+</header>
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <h2>Voter signup</h2>
+    </div>
+  </header>
+  <form action="/register" method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <div class="form-grid">
+      <label class="field">
+        <span>Full name</span>
+        <input name="name" type="text" value="{{ form_data.name|default:'' }}" required {% if errors.name %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Email</span>
+        <input name="email" type="email" value="{{ form_data.email|default:'' }}" required {% if errors.email %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Phone</span>
+        <input name="phone" type="tel" value="{{ form_data.phone|default:'' }}" {% if errors.phone %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Phone carrier</span>
+        <select name="carrier" {% if errors.carrier %}aria-invalid="true"{% endif %}>
+          <option value="">Select an option</option>
+          {% for value, label in carriers %}
+          <option value="{{ value }}" {% if form_data.carrier == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span>Date of birth</span>
+        <input name="dob" type="date" value="{{ form_data.dob|default:'' }}" {% if errors.dob %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Primary residential address</span>
+        <input name="address" type="text" value="{{ form_data.address|default:'' }}" required {% if errors.street %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>ZIP code</span>
+        <input name="zip_code" type="text" value="{{ form_data.zip_code|default:'' }}" pattern="[0-9]{5}" inputmode="numeric" {% if errors.zip_code %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>ZIP+4 extension (optional)</span>
+        <input name="zip_plus4" type="text" value="{{ form_data.zip_plus4|default:'' }}" pattern="[0-9]{4}" inputmode="numeric" maxlength="4" {% if errors.zip_plus4 %}aria-invalid="true"{% endif %} />
+      </label>
+    </div>
+    <div class="form-grid">
+      <label class="field">
+        <span>Password</span>
+        <input name="password" type="password" required minlength="7" autocomplete="new-password" {% if errors.password %}aria-invalid="true"{% endif %} />
+      </label>
+      <label class="field">
+        <span>Confirm password</span>
+        <input name="confirm_password" type="password" required minlength="7" autocomplete="new-password" {% if errors.password %}aria-invalid="true"{% endif %} />
+      </label>
+    </div>
+    <fieldset>
+      <legend>Identification documents</legend>
+      <div class="form-grid">
+        <label class="field">
+          <span>Document 1</span>
+          <input name="documents" type="file" required accept="image/jpeg,image/png,application/pdf" {% if errors.documents %}aria-invalid="true"{% endif %} />
+        </label>
+        <label class="field">
+          <span>Document 2</span>
+          <input name="documents" type="file" required accept="image/jpeg,image/png,application/pdf" {% if errors.documents %}aria-invalid="true"{% endif %} />
+        </label>
+      </div>
+      <p class="hint">Upload two readable PDF, JPEG, or PNG documents (up to 5 MB each).</p>
+    </fieldset>
+    <div class="actions">
+      <button class="button primary" type="submit">Submit profile request</button>
+      <a class="button secondary" href="/login_form.html">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}
