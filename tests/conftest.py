@@ -1,33 +1,20 @@
-"""Pytest fixtures shared by the test suite."""
+"""Shared pytest fixtures for the Django Elections Center test suite."""
 
-from collections.abc import Iterator
-import os
+from io import BytesIO
 
 import pytest
-
-from support.database import drop_test_schema, prepare_test_schema, TEST_SCHEMA
-
-
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Classify tests by the database fixtures in their dependency closure."""
-    for item in items:
-        database = {"test_schema", "isolated_database"}.intersection(item.fixturenames)
-        item.add_marker(pytest.mark.integration if database else pytest.mark.unit)
+from django.core.files.uploadedfile import SimpleUploadedFile
+from PIL import Image
 
 
-@pytest.fixture(scope="session")
-def test_schema() -> Iterator[None]:
-    """Load the test schema once for tests that request it."""
-    saved = os.environ.get("DB_SCHEMA")
-    try:
-        prepare_test_schema()
-        yield
-    finally:
-        try:
-            if os.environ.get("DB_SCHEMA") == TEST_SCHEMA:
-                drop_test_schema()
-        finally:
-            if saved is None:
-                os.environ.pop("DB_SCHEMA", None)
-            else:
-                os.environ["DB_SCHEMA"] = saved
+@pytest.fixture(autouse=True)
+def _temp_private_docs(tmp_path, settings):
+    settings.PRIVATE_DOCUMENTS_DIR = tmp_path / "private_documents"
+    settings.PRIVATE_DOCUMENTS_DIR.mkdir(parents=True, exist_ok=True)
+    settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+
+
+def make_png_upload(name: str = "id.png") -> SimpleUploadedFile:
+    buf = BytesIO()
+    Image.new("RGB", (10, 10), (30, 64, 140)).save(buf, format="PNG")
+    return SimpleUploadedFile(name, buf.getvalue(), content_type="image/png")
