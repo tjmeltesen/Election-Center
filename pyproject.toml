@@ -1,4 +1,28 @@
-[tool.black]
-line-length = 88
-target-version = ["py313"]
-required-version = "26.10.1"
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "election-center"
+version = "1.0.0"
+description = "Fall 2026 Elections Center (Django 5.2)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "Django>=5.2,<6.0",
+  "python-dotenv>=1.0",
+  "tzdata>=2024.1",
+  "Pillow>=10.0",
+  "pypdf>=5.0",
+]
+
+[tool.setuptools.packages.find]
+include = [
+  "accounts*",
+  "auditing*",
+  "common*",
+  "elections*",
+  "elections_center*",
+  "geography*",
+  "voting*",
+]

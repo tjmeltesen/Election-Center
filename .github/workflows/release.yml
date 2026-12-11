@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 jobs:
   release:
@@ -21,23 +22,39 @@ jobs:
           python-version: "3.11"
           cache: pip
 
-      - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+      - name: Install dependencies and build tools
+        run: python -m pip install -r requirements.txt build
 
       - name: Verify checks and tests
         run: |
           python manage.py check
           pytest -v
 
-      - name: Build release archive
-        env:
-          TAG_NAME: ${{ github.ref_name }}
-        run: |
-          tar --exclude=.git --exclude=.venv --exclude=__pycache__ --exclude=.pytest_cache --exclude=db.sqlite3 --exclude=private_documents -czf "election-center-${TAG_NAME}.tar.gz" .
+      - name: Build Python package (wheel + sdist)
+        run: python -m build
 
-      - name: Publish GitHub Release
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push GHCR container package
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/tjmeltesen/election-center:${{ github.ref_name }}
+            ghcr.io/tjmeltesen/election-center:latest
+
+      - name: Publish GitHub Release with package artifacts
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: election-center-*.tar.gz
+          files: dist/*
           generate_release_notes: true
