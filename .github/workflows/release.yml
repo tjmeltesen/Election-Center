@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Verify checks and tests
+        run: |
+          python manage.py check
+          pytest -v
+
+      - name: Build release archive
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          tar --exclude=.git --exclude=.venv --exclude=__pycache__ --exclude=.pytest_cache --exclude=db.sqlite3 --exclude=private_documents -czf "election-center-${TAG_NAME}.tar.gz" .
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: election-center-*.tar.gz
+          generate_release_notes: true
