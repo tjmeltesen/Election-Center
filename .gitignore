@@ -2,12 +2,12 @@
 __pycache__/
 .pytest_cache/
 .env
+db.sqlite3
 private_documents/
-
+*.pyc
 docs/*
 .worktrees/*
 .mypy_cache/*
 node_modules/*
 package-lock.json
 package.json
-.mypy_cache/*
